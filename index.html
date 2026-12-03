@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piranesi Labyrinth</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: still, rätselhaft, ein Ort ohne festes Oben
+   IDEA: eine Radierung von Piranesi, die man betreten kann
+   PICTURE: die 3D-Welt selbst füllt den ganzen Bildschirm
+   COLOUR/TYPE: Kohle-Schwarz, Kalkweiß, ein kaltes Türkis für Öffnungen und Ausgang; Archivo
+   LAYOUT: Vollbild-Szene, schmale Kopfzeile, Startkarte mittig */
+:root{--bg:#101313;--ink:#ebe7dd;--dim:#9a9a92;--acc:#3fd0c9;--panel:rgba(16,19,19,.86)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow:hidden}
+canvas{display:block}
+#hud{position:fixed;left:12px;top:12px;display:flex;gap:18px;flex-wrap:wrap;padding:8px 14px;border-radius:6px;background:var(--panel);pointer-events:none;font-size:14px;color:var(--dim)}
+#hud b{color:var(--ink);font-weight:600}
+#cross{position:fixed;left:50%;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border:2px solid var(--ink);border-radius:50%;opacity:.5;pointer-events:none;display:none}
+#cross.hot{border-color:var(--acc);opacity:1;transform:scale(1.6)}
+#msg{position:fixed;left:50%;bottom:12%;transform:translateX(-50%);max-width:90vw;padding:10px 18px;background:var(--panel);border-radius:6px;font-size:17px;opacity:0;transition:opacity .3s;pointer-events:none;text-align:center}
+#msg.on{opacity:1}
+#card{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:radial-gradient(circle at 50% 40%,rgba(63,208,201,.08),transparent 60%),rgba(10,12,12,.78)}
+#card .in{width:min(560px,100%);background:var(--panel);border:1px solid #2a3130;border-radius:10px;padding:clamp(20px,4vw,36px)}
+h1{font-weight:800;font-size:clamp(32px,6vw,48px);line-height:1.05;margin:0 0 12px;text-wrap:balance}
+p{margin:0 0 12px;color:#cfcbc1}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:14px 0 20px;font-size:15px}
+.keys span:nth-child(odd){color:var(--acc);font-weight:600;white-space:nowrap}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+button,#VRButton{font:600 16px Archivo,sans-serif;min-height:46px;padding:0 20px;border-radius:6px;border:0;cursor:pointer}
+#play{background:var(--acc);color:#071413}
+#VRButton{position:static!important;background:transparent!important;color:var(--ink)!important;border:1px solid var(--ink)!important;width:auto!important;opacity:1!important}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#load{margin-top:10px;font-size:14px;color:var(--dim)}
+.note{font-size:13px;color:var(--dim);margin-top:14px}
+</style>
+</head>
+<body>
+<div id="hud"><span>Zeit <b id="t">0:00</b></span><span>Flur <b id="f">–</b></span><span>Hinweise <b id="h">0</b></span></div>
+<div id="cross"></div>
+<div id="msg"></div>
+<div id="card"><div class="in">
+  <h1 id="ctitle">Piranesi Labyrinth</h1>
+  <p id="ctext">Du wirst irgendwo im Geflecht ausgesetzt. Jeder Flur hat seine eigene Schwerkraft: Was nebenan die Wand ist, ist dort der Boden. Finde den leuchtenden Ausgang.</p>
+  <div class="keys">
+    <span>Laptop</span><span>Klick ins Bild, dann W A S D laufen, Maus umsehen, Leertaste springen</span>
+    <span>Öffnung</span><span>türkisen Rahmen anvisieren, Klick oder E: hindurchgehen</span>
+    <span>Quest</span><span>linker Stick laufen, rechter Stick drehen, Trigger auf Rahmen: hindurchgehen, A springen, B Hinweis</span>
+    <span>H / B</span><span>Hinweis: zeigt die Öffnung Richtung Ausgang</span>
+  </div>
+  <div class="row"><button id="play">Spiel starten</button><span id="vrslot"></span></div>
+  <div id="load">Lade Modell …</div>
+  <p class="note">VR braucht eine eigene https-Adresse (z. B. GitHub Pages); im Claude-Vorschaufenster ist VR gesperrt.</p>
+</div></div>
+
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/","three-mesh-bvh":"./vendor/three-mesh-bvh.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+{
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
+const $ = id => document.getElementById(id);
+const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+
+// ---------- Szene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.85;
+renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor');
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0d0d);
+scene.fog = new THREE.FogExp2(0x0b0d0d, 0.055);
+scene.add(new THREE.AmbientLight(0xbfc8c6, 0.22));
+
+const dolly = new THREE.Group(); scene.add(dolly);          // Füße des Spielers, lokales +Y = "oben"
+const yawObj = new THREE.Group(); dolly.add(yawObj);       // Drehung um die eigene Hochachse
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 200);
+camera.position.y = 1.65; yawObj.add(camera);
+const lamp = new THREE.PointLight(0xfff1dc, 7, 18, 1.2); camera.add(lamp);   // Stirnlampe
+// Abblende-Kugel für weiche Übergänge
+const fadeMat = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false });
+const fade = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 8), fadeMat); fade.renderOrder = 999; camera.add(fade);
+// Text-Tafel für VR
+const tcv = document.createElement('canvas'); tcv.width = 1024; tcv.height = 256;
+const ttex = new THREE.CanvasTexture(tcv);
+const tpanel = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), new THREE.MeshBasicMaterial({ map: ttex, transparent: true, depthTest: false }));
+tpanel.position.set(0, -0.25, -1.3); tpanel.renderOrder = 1000; tpanel.visible = false; camera.add(tpanel);
+
+// ---------- Zustand ----------
+let level, corridors = new Map(), worldMeshes = [], openings = [];
+let current = null, vf = 0, fallen = 0, busy = false, playing = false, t0 = 0, hints = 0;
+let lastSafe = null, exitPos = null, exitObj = null, hovered = null, hintUntil = 0, hintOp = null;
+const keys = {}; let pitch = 0;
+const ray = new THREE.Raycaster(); ray.firstHitOnly = true;
+const up = () => new THREE.Vector3(0, 1, 0).applyQuaternion(dolly.quaternion);
+
+function cast(o, d, far, targets = worldMeshes) {
+  ray.set(o, d); ray.near = 0; ray.far = far;
+  const h = ray.intersectObjects(targets, false); return h[0] || null;
+}
+let msgTimer;
+function say(text, ms = 3200) {
+  $('msg').textContent = text; $('msg').classList.add('on');
+  const c = tcv.getContext('2d'); c.clearRect(0, 0, 1024, 256);
+  c.fillStyle = 'rgba(16,19,19,.85)'; c.fillRect(0, 40, 1024, 176);
+  c.fillStyle = '#ebe7dd'; c.font = '600 46px Archivo, sans-serif'; c.textAlign = 'center';
+  c.fillText(text.length > 44 ? text.slice(0, 43) + '…' : text, 512, 145); ttex.needsUpdate = true;
+  tpanel.visible = renderer.xr.isPresenting;
+  clearTimeout(msgTimer); msgTimer = setTimeout(() => { $('msg').classList.remove('on'); tpanel.visible = false; }, ms);
+}
+function fadeTo(target, dur) {
+  return new Promise(res => {
+    const s = fadeMat.opacity, st = performance.now();
+    const step = () => { const k = Math.min(1, (performance.now() - st) / (dur * 1000)); fadeMat.opacity = s + (target - s) * k; k < 1 ? requestAnimationFrame(step) : res(); };
+    step();
+  });
+}
+
+// ---------- Laden ----------
+async function loadModel(url) {   // mit Fortschrittsanzeige
+  const r = await fetch(url); const total = +r.headers.get('Content-Length') || 0;
+  const rd = r.body.getReader(); const parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length;
+    $('load').textContent = total ? `Lade Modell … ${Math.round(got / total * 100)} %` : `Lade Modell … ${(got / 1e6).toFixed(1)} MB`; }
+  return new TextDecoder().decode(await new Blob(parts).arrayBuffer());
+}
+const pal = [0xa79f91, 0x939f9b, 0xa49387, 0x9799a6, 0xa2a58e, 0x928d84];
+Promise.all([
+  fetch('level.json').then(r => r.json()),
+  loadModel('welt.json').then(txt => new Promise((res, rej) => new GLTFLoader().parse(txt, './', res, rej)))
+]).then(([lv, gltf]) => {
+  level = lv;
+  for (const c of lv.corridors) {
+    corridors.set(c.id, { ...c, upV: V(c.up).normalize(), box3: c.boxes.map(b => new THREE.Box3(V(b.min), V(b.max))), anchorsV: c.anchors.map(V) });
+  }
+  gltf.scene.traverse(o => {
+    if (!o.isMesh) return;
+    const id = parseInt(o.name.replace(/\D+/g, ''), 10);
+    o.geometry.computeVertexNormals(); o.geometry.computeBoundsTree();
+    // Fototextur aus dem Raumscan (Flur_NN); Wandteile ohne Scan (Flur_NN_rest) behalten ihre Mittelfarbe
+    const { map, normalMap, normalScale } = o.material, rest = /_rest$/.test(o.name);
+    if (map) map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    o.material = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, side: THREE.DoubleSide,
+      ...(map ? { map } : { color: rest ? o.material.color : pal[id % pal.length] }),
+      ...(normalMap ? { normalMap, normalScale: normalScale.clone().multiplyScalar(0.25) } : {}) });
+    o.updateMatrixWorld(true); worldMeshes.push(o);
+  });
+  scene.add(gltf.scene);
+  // Öffnungen als Rahmen
+  for (const op of lv.openings) {
+    const cs = op.corners.map(V), g = new THREE.BufferGeometry().setFromPoints([cs[0], cs[1], cs[2], cs[0], cs[2], cs[3]]);
+    const plane = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x3fd0c9, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false }));
+    const frame = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(cs), new THREE.LineBasicMaterial({ color: 0x3fd0c9, transparent: true, opacity: 0.55 }));
+    scene.add(plane, frame);
+    openings.push({ ...op, plane, frame, centerV: V(op.center), nV: V(op.n) });
+  }
+  buildExit();
+  $('load').textContent = 'Bereit.';
+}).catch(e => { $('load').textContent = 'Modell konnte nicht geladen werden: ' + e.message; });
+
+function buildExit() {
+  const c = corridors.get(level.exit.corridor);
+  // Bodenpunkt möglichst weit weg von allen Öffnungen dieses Flurs = Ende des Flurs
+  const ops = openings.filter(o => o.a === c.id || o.b === c.id);
+  exitPos = c.anchorsV.reduce((best, p) => {
+    const d = Math.min(...ops.map(o => p.distanceTo(o.centerV)));
+    return d > best.d ? { p, d } : best;
+  }, { p: c.anchorsV[0], d: -1 }).p.clone();
+  exitObj = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.06, 12, 48), new THREE.MeshBasicMaterial({ color: 0x9ff5ef }));
+  ring.position.y = 1.2; exitObj.add(ring);
+  const glow = new THREE.Mesh(new THREE.CircleGeometry(0.86, 40), new THREE.MeshBasicMaterial({ color: 0x3fd0c9, transparent: true, opacity: 0.35, side: THREE.DoubleSide }));
+  glow.position.y = 1.2; exitObj.add(glow);
+  const l = new THREE.PointLight(0x5fe8e0, 30, 12, 1.2); l.position.y = 1.2; exitObj.add(l);
+  exitObj.position.copy(exitPos);
+  exitObj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), c.upV);
+  scene.add(exitObj);
+}
+
+// ---------- Start / Neustart ----------
+function placeIn(c, p) {
+  current = c; vf = 0; fallen = 0;
+  dolly.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), c.upV);
+  dolly.position.copy(p); pitch = 0; camera.rotation.x = 0;
+  // Blick entlang der Flurachse (längste Seite des Flurkörpers)
+  const b = c.box3[0], s = b.getSize(new THREE.Vector3()), ax = new THREE.Vector3();
+  ax.setComponent(s.x >= s.y && s.x >= s.z ? 0 : s.y >= s.z ? 1 : 2, Math.random() < 0.5 ? 1 : -1);
+  const loc = ax.applyQuaternion(dolly.quaternion.clone().invert());
+  yawObj.rotation.set(0, Math.atan2(-loc.x, -loc.z), 0);
+  lastSafe = { c, p: p.clone() };
+}
+function newGame() {
+  const s = level.starts[Math.floor(Math.random() * level.starts.length)];
+  const c = corridors.get(s);
+  placeIn(c, c.anchorsV[Math.floor(Math.random() * c.anchorsV.length)].clone());
+  t0 = performance.now(); hints = 0; playing = true; $('card').style.display = 'none';
+  say('Finde den Ausgang. Die Schwerkraft gilt nur in deinem Flur.', 4200);
+}
+$('play').onclick = () => { if (!level) return; newGame(); renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); };
+try { const vb = VRButton.createButton(renderer); $('vrslot').append(vb); } catch (e) {}
+renderer.xr.addEventListener('sessionstart', () => { if (level && !playing) newGame(); camera.position.set(0, 0, 0); });
+renderer.xr.addEventListener('sessionend', () => { camera.position.set(0, 1.65, 0); camera.rotation.set(0, 0, 0); });
+
+// ---------- Eingabe Laptop ----------
+addEventListener('keydown', e => { keys[e.code] = true;
+  if (e.code === 'KeyE') useOpening(); if (e.code === 'KeyH') hint(); if (e.code === 'Space') jump(); if (e.code === 'KeyR' && playing) respawn('Zurückgesetzt.'); });
+addEventListener('keyup', e => keys[e.code] = false);
+renderer.domElement.addEventListener('click', () => {
+  if (!playing) return;
+  if (document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
+  else useOpening();
+});
+addEventListener('mousemove', e => {
+  if (document.pointerLockElement !== renderer.domElement || renderer.xr.isPresenting) return;
+  yawObj.rotation.y -= e.movementX * 0.0022;
+  pitch = Math.max(-1.45, Math.min(1.45, pitch - e.movementY * 0.0022)); camera.rotation.x = pitch;
+});
+document.addEventListener('pointerlockchange', () => { $('cross').style.display = document.pointerLockElement ? 'block' : 'none'; });
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+// ---------- Eingabe Quest ----------
+const ctrls = [0, 1].map(i => {
+  const c = renderer.xr.getController(i);
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({ color: 0x3fd0c9 }));
+  line.scale.z = 6; c.add(line); yawObj.add(c);
+  c.addEventListener('connected', e => { c.userData.hand = e.data.handedness; c.userData.src = e.data; });
+  c.addEventListener('selectstart', () => { aimFrom = c; updateHover(); useOpening(); });
+  return c;
+});
+let aimFrom = null, snapReady = true, btnPrev = {};
+function readPads() {
+  let mx = 0, mz = 0;
+  for (const c of ctrls) {
+    const gp = c.userData.src?.gamepad; if (!gp) continue;
+    const ax = gp.axes.length >= 4 ? [gp.axes[2], gp.axes[3]] : [gp.axes[0], gp.axes[1]];
+    if (c.userData.hand === 'left') { mx = ax[0]; mz = ax[1]; aimFrom = aimFrom || c; }
+    if (c.userData.hand === 'right') {
+      aimFrom = c;
+      if (Math.abs(ax[0]) > 0.7 && snapReady) { yawObj.rotation.y -= Math.sign(ax[0]) * Math.PI / 6; snapReady = false; }
+      if (Math.abs(ax[0]) < 0.3) snapReady = true;
+      const a = gp.buttons[4]?.pressed, b = gp.buttons[5]?.pressed;
+      if (a && !btnPrev.a) jump(); if (b && !btnPrev.b) hint(); btnPrev = { a, b };
+    }
+  }
+  return [mx, mz];
+}
+
+// ---------- Öffnungen ----------
+const tmpM = new THREE.Matrix4();
+function aimRay() {
+  if (renderer.xr.isPresenting && aimFrom) {
+    tmpM.identity().extractRotation(aimFrom.matrixWorld);
+    return [new THREE.Vector3().setFromMatrixPosition(aimFrom.matrixWorld), new THREE.Vector3(0, 0, -1).applyMatrix4(tmpM).normalize()];
+  }
+  const o = new THREE.Vector3(); camera.getWorldPosition(o);
+  const d = new THREE.Vector3(); camera.getWorldDirection(d); return [o, d];
+}
+function updateHover() {
+  hovered = null;
+  if (!current) return;
+  const [o, d] = aimRay();
+  const mine = openings.filter(op => op.a === current.id || op.b === current.id);
+  const h = cast(o, d, 10, mine.map(m => m.plane));
+  if (h) {
+    const wall = cast(o, d, h.distance - 0.05);   // Wand davor?
+    if (!wall) hovered = mine.find(m => m.plane === h.object);
+  }
+  for (const op of openings) {
+    const hot = op === hovered, hin = op === hintOp && performance.now() < hintUntil;
+    op.frame.material.color.set(hin ? 0xb6ff6a : 0x3fd0c9);
+    op.frame.material.opacity = hot || hin ? 1 : 0.55; op.plane.material.opacity = hot ? 0.18 : hin ? 0.12 : 0;
+  }
+  $('cross').classList.toggle('hot', !!hovered);
+}
+function useOpening() {
+  if (!hovered || busy || !playing) return;
+  const op = hovered, target = corridors.get(op.a === current.id ? op.b : op.a);
+  const dir = op.nV.clone().multiplyScalar(target.id === op.b ? 1 : -1);
+  transition(target, op.centerV.clone().addScaledVector(dir, 1.1), op.nV);
+}
+function hint() {
+  if (!playing || !current) return;
+  const d = level.distances, here = d[current.id];
+  const next = openings.filter(o => o.a === current.id || o.b === current.id)
+    .find(o => d[o.a === current.id ? o.b : o.a] < here);
+  hints++;
+  if (current.id === level.exit.corridor) { say('Der Ausgang ist in diesem Flur.'); return; }
+  if (next) { hintOp = next; hintUntil = performance.now() + 6000; say('Die grün leuchtende Öffnung führt näher zum Ausgang.'); }
+}
+
+// ---------- Schwerkraft-Wechsel ----------
+async function transition(target, point, axis) {
+  if (busy) return; busy = true;
+  await fadeTo(1, 0.16);
+  const u0 = up(), u1 = target.upV;
+  const q = new THREE.Quaternion();
+  if (u0.dot(u1) < -0.99) q.setFromAxisAngle(axis ? axis.clone().normalize() : new THREE.Vector3(1, 0, 0).applyQuaternion(dolly.quaternion), Math.PI);
+  else q.setFromUnitVectors(u0, u1);
+  dolly.quaternion.premultiply(q);
+  const start = point || dolly.position.clone().addScaledVector(u0, 0.9);
+  const h = cast(start, u1.clone().negate(), 3.6);
+  let p = h ? h.point.clone() : null;
+  if (!p) p = target.anchorsV.reduce((b, a) => (!b || a.distanceTo(start) < b.distanceTo(start) ? a : b), null)?.clone();
+  if (p) dolly.position.copy(p);
+  current = target; vf = 0; fallen = 0;
+  if (target.id !== lastSafe?.c.id) say(`Flur ${target.id}: die Schwerkraft hat sich gedreht.`, 1800);
+  await fadeTo(0, 0.28); busy = false;
+}
+async function respawn(text) {
+  busy = true; await fadeTo(1, 0.2);
+  placeIn(lastSafe.c, lastSafe.p); say(text); await fadeTo(0, 0.3); busy = false;
+}
+function jump() { if (playing && vf === 0 && !busy) vf = -3.6; }
+
+function zoneAt(p) {
+  const inside = c => c.box3.some(b => b.containsPoint(p));
+  if (current && inside(current)) return current;
+  for (const c of corridors.values()) if (c !== current && c.box3.some(b => b.clone().expandByScalar(-0.08).containsPoint(p))) return c;
+  return null;
+}
+
+// ---------- Spielschleife ----------
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (playing && current && !busy) step(dt);
+  if (exitObj) exitObj.children[0].rotation.z += dt * 0.6;
+  if (playing) { const s = Math.floor((performance.now() - t0) / 1000); $('t').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+  $('f').textContent = current ? current.id : '–'; $('h').textContent = hints;
+  if (playing && current) updateHover();
+  renderer.render(scene, camera);
+});
+
+function step(dt) {
+  const U = up();
+  // Laufrichtung aus Blickrichtung, projiziert auf den "Boden" des aktuellen Flurs
+  const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
+  fwd.addScaledVector(U, -fwd.dot(U)); if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1).applyQuaternion(yawObj.getWorldQuaternion(new THREE.Quaternion())), fwd.addScaledVector(U, -fwd.dot(U));
+  fwd.normalize(); const right = fwd.clone().cross(U).normalize();
+  let [mx, mz] = renderer.xr.isPresenting ? readPads() : [0, 0];
+  if (keys.KeyW || keys.ArrowUp) mz -= 1; if (keys.KeyS || keys.ArrowDown) mz += 1;
+  if (keys.KeyA || keys.ArrowLeft) mx -= 1; if (keys.KeyD || keys.ArrowRight) mx += 1;
+  const mv = fwd.clone().multiplyScalar(-mz).addScaledVector(right, mx);
+  if (mv.lengthSq() > 1) mv.normalize();
+  const speed = keys.ShiftLeft ? 3.6 : 2.2;
+  let d = mv.multiplyScalar(speed * dt);
+  // Wände: auf Knie- und Brusthöhe prüfen, an Wänden entlanggleiten
+  for (let pass = 0; pass < 2 && d.lengthSq() > 1e-8; pass++) {
+    const dir = d.clone().normalize();
+    for (const hgt of [0.45, 1.25]) {
+      const o = dolly.position.clone().addScaledVector(U, hgt);
+      const h = cast(o, dir, d.length() + 0.35);
+      if (h) {
+        const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+        n.addScaledVector(U, -n.dot(U)); if (n.lengthSq() < 1e-4) { d.set(0, 0, 0); break; }
+        n.normalize(); if (n.dot(dir) > 0) n.negate();
+        d.addScaledVector(n, -d.dot(n)); break;
+      }
+    }
+  }
+  dolly.position.add(d);
+  // Boden / Fallen
+  const o = dolly.position.clone().addScaledVector(U, 0.5);
+  const g = vf >= 0 ? cast(o, U.clone().negate(), 0.5 + 0.3 + vf * dt) : null;
+  if (g && vf >= 0) {
+    dolly.position.copy(g.point); vf = 0; fallen = 0;
+    if (Math.random() < 0.1) lastSafe = { c: current, p: g.point.clone() };
+  } else {
+    vf = Math.min(vf + 9.81 * dt, 18); dolly.position.addScaledVector(U, -vf * dt); fallen += Math.max(0, vf * dt);
+  }
+  // Zonen: betritt man einen anderen Flur, dreht sich die Schwerkraft
+  const P = dolly.position.clone().addScaledVector(U, 0.9);
+  const z = zoneAt(P);
+  if (z && z !== current) {
+    if (z.upV.dot(U) > 0.99) current = z;
+    else { const op = openings.find(o => (o.a === z.id && o.b === current.id) || (o.b === z.id && o.a === current.id)); transition(z, P, op?.nV); }
+  }
+  if (fallen > 10 || dolly.position.length() > level.sphereRadius + 6) respawn('Du bist aus dem Labyrinth gefallen.');
+  if (exitPos && current.id === level.exit.corridor && dolly.position.distanceTo(exitPos) < 1.4) win();
+}
+function win() {
+  playing = false; document.exitPointerLock?.();
+  const s = Math.floor((performance.now() - t0) / 1000);
+  say(`Ausgang gefunden! ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`, 6000);
+  $('ctitle').textContent = 'Ausgang gefunden';
+  $('ctext').textContent = `Zeit ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min, ${hints} Hinweise. Beim nächsten Mal startest du in einem anderen Flur.`;
+  $('play').textContent = 'Nochmal'; $('card').style.display = 'grid';
+  if (renderer.xr.isPresenting) setTimeout(() => { if (!playing) newGame(); }, 6500);
+}
+// Test-Zugang
+window.__game = { get current() { return current; }, dolly, corridors, openings, transition, newGame, get level() { return level; }, get busy() { return busy; }, keys, get playing() { return playing; } };
+}
+</script>
+</body>
+</html>

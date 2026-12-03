@@ -1,0 +1,35 @@
+PIRANESI LABYRINTH – WebXR-Prototyp
+====================================
+
+Inhalt des Ordners (alles zusammen lassen, Ordnerstruktur nicht verändern):
+  index.html      das Spiel
+  welt.json       das 3D-Modell (15 Flure der kleinen Kugel, Wände 25 cm, Fototexturen aus dem Raumscan)
+  level.json      Schwerkraft je Flur, Öffnungen, Bodenpunkte, Start/Ausgang
+  vendor/         three.js-Bibliotheken (offline, kein Internet nötig)
+
+1) Am Mac testen (Maus + Tastatur)
+   Ein Doppelklick auf index.html funktioniert NICHT (Browser blockieren das Laden der Dateien).
+   Stattdessen im Terminal:
+       cd "/Users/simon/Desktop/Master 3/VR:AR/07 claude/Piranesi_Labyrinth_WebXR"
+       python3 -m http.server 8000
+   Dann im Browser: http://localhost:8000
+   Steuerung: ins Bild klicken, W A S D laufen, Maus umsehen, Leertaste springen,
+   türkisen Rahmen anvisieren + Klick (oder E) = hindurchgehen, H = Hinweis, R = zurücksetzen.
+
+2) Auf der Meta Quest 3 spielen (braucht eine https-Adresse)
+   Am einfachsten mit GitHub Pages (kostenlos):
+   a) Auf github.com ein Konto anlegen bzw. anmelden, "New repository" (z. B. "piranesi-labyrinth", Public).
+   b) "uploading an existing file" wählen und den INHALT dieses Ordners hineinziehen
+      (index.html, welt.json, level.json und den Ordner vendor), dann "Commit changes".
+   c) Repository → Settings → Pages → Source: "Deploy from a branch", Branch: main, Ordner: / (root) → Save.
+   d) Nach 1–2 Minuten erscheint dort die Adresse, z. B. https://DEINNAME.github.io/piranesi-labyrinth/
+   e) Diese Adresse im Browser der Quest öffnen, warten bis "Bereit." und auf "ENTER VR" tippen.
+      (Das Modell ist gut 20 MB groß – beim ersten Laden etwas Geduld.)
+   Neue Version hochladen: im selben Repository "Add file" → "Upload files", Dateien erneut hineinziehen
+   (gleichnamige werden ersetzt) → "Commit changes". Nach 1–2 Minuten ist die Seite aktualisiert;
+   auf der Quest ggf. die Seite neu laden.
+   Grenze beim Hochladen im Browser: 25 MB pro Datei – welt.json ist deshalb darunter gehalten.
+   Steuerung Quest: linker Stick laufen, rechter Stick drehen (in 30°-Schritten),
+   Trigger auf einen türkisen Rahmen = hindurchgehen, A = springen, B = Hinweis.
+
+Hinweis: Im Claude-Vorschaufenster läuft das Spiel nur am Bildschirm, VR ist dort gesperrt.
