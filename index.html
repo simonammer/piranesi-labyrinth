@@ -12,7 +12,7 @@
    IDEA: eine Radierung von Piranesi, die man betreten kann
    PICTURE: die 3D-Welt selbst füllt den ganzen Bildschirm
    COLOUR/TYPE: Kohle-Schwarz, Kalkweiß, ein kaltes Türkis für Öffnungen und Ausgang; Archivo
-   LAYOUT: Vollbild-Szene, schmale Kopfzeile, Startkarte mittig */
+   LAYOUT: Vollbild-Szene, schmale Kopfzeile; alles Weitere im Aufzug (Bedienfeld, Infotafel), Esc = Pause-Menü */
 :root{--bg:#101313;--ink:#ebe7dd;--dim:#9a9a92;--acc:#3fd0c9;--panel:rgba(16,19,19,.86)}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow:hidden}
@@ -34,7 +34,12 @@ button,#VRButton{font:600 16px Archivo,sans-serif;min-height:46px;padding:0 20px
 #play{background:var(--acc);color:#071413}
 #VRButton{position:static!important;background:transparent!important;color:var(--ink)!important;border:1px solid var(--ink)!important;width:auto!important;opacity:1!important}
 button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
-#load{margin-top:10px;font-size:14px;color:var(--dim)}
+#load{margin-top:10px;font-size:15px;color:var(--dim)}
+#start{position:fixed;inset:0;display:grid;place-items:center;background:#040505;text-align:center}
+#vrfix{position:fixed;right:12px;bottom:12px}
+body.lock #vrfix{display:none}
+.keys input{vertical-align:middle;width:170px}
+button.zweit{background:transparent;color:var(--ink);border:1px solid #4a5150}
 .note{font-size:13px;color:var(--dim);margin-top:14px}
 </style>
 </head>
@@ -42,17 +47,28 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 <div id="hud"><span>Zeit <b id="t">0:00</b></span><span>Flur <b id="f">–</b></span><span>Hinweise <b id="h">0</b></span></div>
 <div id="cross"></div>
 <div id="msg"></div>
-<div id="card"><div class="in">
-  <h1 id="ctitle">Piranesi Labyrinth</h1>
-  <p id="ctext">Du wirst irgendwo im Geflecht ausgesetzt. Jeder Flur hat seine eigene Schwerkraft: Was nebenan die Wand ist, ist dort der Boden. Finde den leuchtenden Ausgang.</p>
+<div id="start"><div><h1>Piranesi Labyrinth</h1><div id="load">Lade …</div></div></div>
+<div id="vrfix"><span id="vrslot"></span></div>
+<div id="card" style="display:none"><div class="in">
+  <h1 id="ctitle">Pause</h1>
+  <p>Jeder Flur hat seine eigene Schwerkraft: Was hier die Wand ist, ist nebenan der Boden. Finde den leuchtenden Ausgang.</p>
   <div class="keys">
-    <span>Laptop</span><span>Klick ins Bild, dann W A S D laufen, Maus umsehen, Leertaste springen</span>
-    <span>Öffnung</span><span>türkisen Rahmen anvisieren, Klick oder E: hindurchgehen</span>
-    <span>Quest</span><span>linker Stick laufen, rechter Stick drehen, Trigger auf Rahmen: hindurchgehen, A springen, B Hinweis</span>
-    <span>H / B</span><span>Hinweis: zeigt die Öffnung Richtung Ausgang</span>
+    <span>Helligkeit</span><span><input id="hell" type="range" min="0.2" max="2" step="0.05" value="0.75"> <b id="hellW">0.75</b></span>
+    <span>Maus</span><span><input id="maus" type="range" min="0.5" max="4" step="0.1" value="2"> <b id="mausW">2.0</b> &nbsp;(auch mit + / −)</span>
+    <span>Lautstärke</span><span><input id="laut" type="range" min="0" max="1" step="0.05" value="0.8"> <b id="lautW">80 %</b></span>
   </div>
-  <div class="row"><button id="play">Spiel starten</button><span id="vrslot"></span></div>
-  <div id="load">Lade Modell …</div>
+  <div class="keys">
+    <span>Laufen</span><span>W A S D, Maus umsehen, Shift schneller</span>
+    <span>Springen</span><span>Leertaste – unter einer Öffnung: hindurch</span>
+    <span>Öffnungen</span><span>hineinlaufen, hineinfallen, gegen die Brüstung laufen – oder anvisieren + Klick / E</span>
+    <span>Leiter</span><span>auf die Leiter zulaufen: hoch, von ihr weg: runter</span>
+    <span>H</span><span>Hinweis – die Öffnung Richtung Ausgang leuchtet grün</span>
+    <span>L</span><span>Stirnlampe</span>
+    <span>R</span><span>zurück auf sicheren Boden</span>
+    <span>Esc</span><span>Pause und Einstellungen</span>
+    <span>Quest</span><span>linker Stick gehen, rechter Stick drehen, Trigger: Öffnung / Bedienfeld, A springen, B Hinweis, X Stirnlampe</span>
+  </div>
+  <div class="row"><button id="play">Weiter</button><button id="zumAufzug" class="zweit">Zurück in den Aufzug</button></div>
   <p class="note">VR braucht eine eigene https-Adresse (z. B. GitHub Pages); im Claude-Vorschaufenster ist VR gesperrt.</p>
 </div></div>
 
@@ -74,19 +90,79 @@ const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 renderer.setSize(innerWidth, innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.85;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.75;
 renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor');
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b0d0d);
-scene.fog = new THREE.FogExp2(0x0b0d0d, 0.055);
-scene.add(new THREE.AmbientLight(0xbfc8c6, 0.22));
+// Nachtstimmung wie im Probe-Flur: kaum Grundlicht, dunkler Dunst, einzelne Leuchtbänder (teils aus, teils flackernd)
+scene.background = new THREE.Color(0x040505);
+scene.fog = new THREE.FogExp2(0x040505, 0.085);
+scene.add(new THREE.AmbientLight(0x9fb0b0, 0.06));
 
 const dolly = new THREE.Group(); scene.add(dolly);          // Füße des Spielers, lokales +Y = "oben"
 const yawObj = new THREE.Group(); dolly.add(yawObj);       // Drehung um die eigene Hochachse
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 200);
 camera.position.y = 1.65; yawObj.add(camera);
-const lamp = new THREE.PointLight(0xfff1dc, 7, 18, 1.2); camera.add(lamp);   // Stirnlampe
+const lamp = new THREE.PointLight(0xfff1dc, 0, 12, 1.4); camera.add(lamp);   // Stirnlampe (L / Quest X), anfangs aus
+// Leuchtbänder: Streifen für alle Bänder, echtes Licht nur für die nächsten LICHTER (feste Anzahl, sonst neue Shader)
+const LICHTER = 6, lichtPool = [], baender = [];
+for (let i = 0; i < LICHTER; i++) { const l = new THREE.PointLight(0xdfead8, 0, 8, 1.6); scene.add(l); lichtPool.push(l); }
+const bandGeo = new THREE.BoxGeometry(0.06, 0.02, 1.6);
+const bandAn = new THREE.MeshBasicMaterial({ color: 0xe8f4e6, fog: false }), bandAus = new THREE.MeshBasicMaterial({ color: 0x1a1c1b, fog: false });
+function baenderBauen(c) {
+  for (const b of c.lichter || []) {
+    const p = V(b.p), a = V(b.a).normalize(), u = c.oben ? V(c.oben).normalize() : c.upV.clone(), x = u.clone().cross(a);   // Decke des Baus, nicht Schwerkraft
+    const m = new THREE.Mesh(bandGeo, b.z ? bandAn : bandAus);
+    m.position.copy(p).addScaledVector(u, 0.285); m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, u, a));
+    scene.add(m);
+    baender.push({ p, m, z: b.z, an: b.z > 0, t: Math.random() * 3, I: b.hoch ? 10 : 3.2, d: b.hoch ? 16 : 8 });
+  }
+}
+// Leitern (Deckenläufer in Fluren mit Halle: von der Hallendecke 2.87 m hinauf zur Flurdecke)
+const leitern = [], leiterMat = new THREE.MeshStandardMaterial({ color: 0x8a8f8c, roughness: 0.55, metalness: 0.6 });
+function leiternBauen(c) {
+  for (const L of c.leitern || []) {
+    const fuss = V(L.fuss), kopf = V(L.kopf), n = V(L.n).normalize(), u = kopf.clone().sub(fuss), len = u.length(); u.normalize();
+    const x = u.clone().cross(n), g = new THREE.Group();
+    g.matrixAutoUpdate = false; g.matrix.makeBasis(x, u, n).setPosition(fuss); g.matrixWorldNeedsUpdate = true;
+    for (const s of [-1, 1]) {   // Holme, oben 0.9 m Haltebügel über die Kante
+      const h = new THREE.Mesh(new THREE.BoxGeometry(0.045, len + 0.9, 0.045), leiterMat); h.position.set(s * 0.23, (len + 0.9) / 2, 0.14); g.add(h);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.14), leiterMat); b.position.set(s * 0.23, 0.3, 0.07); g.add(b);   // Wandhalter
+      const b2 = b.clone(); b2.position.y = len - 0.2; g.add(b2);
+    }
+    for (let y = 0.28; y < len + 0.1; y += 0.28) {   // Sprossen
+      const r = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.46, 8), leiterMat); r.rotation.z = Math.PI / 2; r.position.set(0, y, 0.14); g.add(r);
+    }
+    scene.add(g); leitern.push({ c, g, fuss, u, n, x, len });
+  }
+}
+function leiterBei() {   // steht der Spieler an einer Leiter seines Flurs?
+  for (const L of leitern) {
+    if (L.c !== current) continue;
+    const r = dolly.position.clone().sub(L.fuss), h = r.dot(L.u), d = r.dot(L.n), w = r.dot(L.x);
+    if (Math.abs(w) < 0.6 && d > -0.05 && d < 0.6 && h > -0.2 && h < L.len + 0.6) return { ...L, h, d };
+  }
+  return null;
+}
+let kabFlacker = 1;
+function flackern(dt) {
+  for (const b of baender) {
+    if (b.z !== 2) continue;
+    b.t -= dt;
+    if (b.t <= 0) { b.an = !b.an; b.t = b.an ? (Math.random() < 0.3 ? 1.5 + Math.random() * 3 : 0.04 + Math.random() * 0.25) : 0.03 + Math.random() * (Math.random() < 0.2 ? 1.2 : 0.15); }
+    b.f = b.an ? 0.8 + 0.2 * Math.random() : 0; b.m.material = b.an ? bandAn : bandAus;
+  }
+  // die nächsten leuchtenden Bänder bekommen die Lichter
+  const ich = camera.getWorldPosition(new THREE.Vector3());
+  const nah = baender.filter(b => b.an).map(b => [b.p.distanceToSquared(ich), b]).sort((q, r) => q[0] - r[0]);
+  lichtPool.forEach((l, i) => {
+    const b = nah[i]?.[1]; if (!b) { l.intensity = 0; return; }
+    l.position.copy(b.p); l.distance = b.d; l.intensity = b.I * (b.z === 2 ? b.f : 1);
+  });
+  const k = kabine.userData.licht;
+  if (k) k.intensity = (aufzug === 'wahl' || aufzug === 'fahrt' ? 1.6 * kabFlacker : 0.9) * (0.85 + 0.15 * Math.sin(performance.now() * 0.013));
+}
+function lampeUm() { lamp.intensity = lamp.intensity ? 0 : 2.2; say(lamp.intensity ? 'Stirnlampe an' : 'Stirnlampe aus', 900); }
 // Abblende-Kugel für weiche Übergänge
 const fadeMat = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false });
 const fade = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 8), fadeMat); fade.renderOrder = 999; camera.add(fade);
@@ -98,6 +174,7 @@ tpanel.position.set(0, -0.25, -1.3); tpanel.renderOrder = 1000; tpanel.visible =
 
 // ---------- Zustand ----------
 let level, corridors = new Map(), worldMeshes = [], openings = [];
+let ac = null, master = null, lautF = 0.8;   // Töne (WebAudio), Lautstärke im Esc-Menü
 let current = null, vf = 0, fallen = 0, busy = false, playing = false, t0 = 0, hints = 0;
 let lastSafe = null, exitPos = null, exitObj = null, hovered = null, hintUntil = 0, hintOp = null;
 const keys = {}; let pitch = 0;
@@ -138,46 +215,79 @@ function runAnims() {
 function fadeTo(target, dur) { const s = fadeMat.opacity; return animate(dur, k => { fadeMat.opacity = s + (target - s) * k; }); }
 
 // ---------- Laden ----------
-async function loadModel(url) {   // mit Fortschrittsanzeige
+async function loadModel(url, teil = '') {   // mit Fortschrittsanzeige
   const r = await fetch(url); const total = +r.headers.get('Content-Length') || 0;
   const rd = r.body.getReader(); const parts = []; let got = 0;
   for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length;
-    $('load').textContent = total ? `Lade Modell … ${Math.round(got / total * 100)} %` : `Lade Modell … ${(got / 1e6).toFixed(1)} MB`; }
+    $('load').textContent = (total ? `Lade Modell … ${Math.round(got / total * 100)} %` : `Lade Modell … ${(got / 1e6).toFixed(1)} MB`) + teil;
+    const pz = (total ? `Lade ${Math.round(got / total * 100)} %` : `Lade ${(got / 1e6).toFixed(0)} MB`) + (teil ? ' · ' + teil.replace(/[^0-9/]/g, '') : '');
+    if (pz !== ladeText) { ladeText = pz; panelZeichnen(); } }
   return new TextDecoder().decode(await new Blob(parts).arrayBuffer());
 }
 const pal = [0xa79f91, 0x939f9b, 0xa49387, 0x9799a6, 0xa2a58e, 0x928d84];
-Promise.all([
-  fetch('level.json').then(r => r.json()),
-  loadModel('welt.json').then(txt => new Promise((res, rej) => new GLTFLoader().parse(txt, './', res, rej)))
-]).then(([lv, gltf]) => {
+let ladeNr = 0, stufe = '', welten = [];
+function leeren() {   // alte Welt entfernen (Stufenwechsel)
+  for (const o of worldMeshes) { if (kabTeile.includes(o)) continue; o.parent?.remove(o); o.geometry.disposeBoundsTree?.(); o.geometry.dispose(); for (const tx of [o.material.map, o.material.normalMap]) if (tx && !geschuetzt.has(tx)) tx.dispose(); o.material.dispose(); }
+  for (const op of openings) { scene.remove(op.plane, op.frame); op.plane.geometry.dispose(); op.frame.geometry.dispose(); }
+  if (exitObj) scene.remove(exitObj);
+  for (const w of welten) scene.remove(w); welten = [];
+  for (const b of baender) scene.remove(b.m); baender.length = 0;
+  for (const L of leitern) { scene.remove(L.g); L.g.traverse(o => o.geometry?.dispose()); } leitern.length = 0;
+  worldMeshes.length = 0; openings.length = 0; corridors.clear(); level = null; exitObj = null; exitPos = null; hovered = null; hintOp = null;
+}
+async function ladeStufe(name) {
+  const nr = ++ladeNr; stufe = name; playing = false; leeren();
+  $('load').textContent = 'Lade Modell …';
+  ladeText = 'Lade …'; panelZeichnen();
+  try {
+    const lv = await fetch(name ? `level_${name}.json` : 'level.json').then(r => { if (!r.ok) throw new Error('Level ' + r.status); return r.json(); });
+    const dateien = lv.welt || ['welt.json'], szenen = [];
+    for (let i = 0; i < dateien.length; i++) {
+      const txt = await loadModel(dateien[i], dateien.length > 1 ? ` (Teil ${i + 1}/${dateien.length})` : '');
+      if (nr !== ladeNr) return;   // inzwischen andere Stufe gewählt
+      szenen.push(await new Promise((res, rej) => new GLTFLoader().parse(txt, './', res, rej)));
+    }
+    if (nr !== ladeNr) return;
+    aufbauen(lv, szenen);
+    $('load').textContent = 'Bereit.'; ladeText = ''; panelZeichnen();
+    if (aufzug === 'aus' && !playing) {   // erster Start: kein Ladebildschirm, gleich in den Aufzug
+      $('start').style.display = 'none'; inAufzug();
+      say('Klick ins Bild, um dich umzusehen. Hinter dir hängt die Infotafel, neben der Tür das Bedienfeld.', 7000);
+    }
+  } catch (e) { if (nr === ladeNr) $('load').textContent = 'Modell konnte nicht geladen werden: ' + e.message; }
+}
+function aufbauen(lv, szenen) {
   level = lv;
   for (const c of lv.corridors) {
-    corridors.set(c.id, { ...c, upV: V(c.up).normalize(), box3: c.boxes.map(b => new THREE.Box3(V(b.min), V(b.max))), anchorsV: c.anchors.map(V) });
+    corridors.set(c.id, { ...c, upV: V(c.up).normalize(), box3: c.boxes.map(b => new THREE.Box3(V(b.min), V(b.max))), anchorsV: c.anchorsV ?? c.anchors.map(V) });
+    baenderBauen(corridors.get(c.id)); leiternBauen(corridors.get(c.id));
   }
-  gltf.scene.traverse(o => {
-    if (!o.isMesh) return;
-    const id = parseInt(o.name.replace(/\D+/g, ''), 10);
-    o.geometry.computeVertexNormals(); o.geometry.computeBoundsTree();
-    // Fototextur aus dem Raumscan (Flur_NN); Wandteile ohne Scan (Flur_NN_rest) behalten ihre Mittelfarbe
-    const { map, normalMap, normalScale } = o.material, rest = /_rest$/.test(o.name);
-    if (map) map.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    o.material = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, side: THREE.DoubleSide,
-      ...(map ? { map } : { color: rest ? o.material.color : pal[id % pal.length] }),
-      ...(normalMap ? { normalMap, normalScale: normalScale.clone().multiplyScalar(0.25) } : {}) });
-    o.updateMatrixWorld(true); worldMeshes.push(o);
-  });
-  scene.add(gltf.scene);
+  for (const gltf of szenen) {
+    gltf.scene.traverse(o => {
+      if (!o.isMesh) return;
+      const id = parseInt(o.name.replace(/\D+/g, ''), 10); o.userData.flur = id;
+      o.geometry.computeVertexNormals(); o.geometry.computeBoundsTree();
+      // Fototextur aus dem Raumscan (Flur_NN); Wandteile ohne Scan (Flur_NN_rest) behalten ihre Mittelfarbe
+      const { map, normalMap, normalScale } = o.material, rest = /_rest$/.test(o.name);
+      if (map) map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      o.material = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide,
+        ...(map ? { map } : { color: rest ? o.material.color : pal[id % pal.length] }),
+        ...(normalMap ? { normalMap, normalScale: new THREE.Vector2(0.35, 0.35) } : {}) });
+      o.updateMatrixWorld(true); worldMeshes.push(o);
+    });
+    scene.add(gltf.scene); welten.push(gltf.scene);
+  }
   // Öffnungen als Rahmen
   for (const op of lv.openings) {
     const cs = op.corners.map(V), g = new THREE.BufferGeometry().setFromPoints([cs[0], cs[1], cs[2], cs[0], cs[2], cs[3]]);
     const plane = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x3fd0c9, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false }));
-    const frame = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(cs), new THREE.LineBasicMaterial({ color: 0x3fd0c9, transparent: true, opacity: 0.55 }));
-    scene.add(plane, frame);
+    const frame = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(cs), new THREE.LineBasicMaterial({ color: 0x3fd0c9, transparent: true, opacity: 0.55, fog: false }));
+    frame.visible = false; scene.add(plane, frame);
     openings.push({ ...op, plane, frame, centerV: V(op.center), nV: V(op.n) });
   }
   buildExit();
-  $('load').textContent = 'Bereit.';
-}).catch(e => { $('load').textContent = 'Modell konnte nicht geladen werden: ' + e.message; });
+  if (!klon) klonBauen();   // Aufzugkabine aus der ersten geladenen Welt kopieren
+}
 
 function buildExit() {
   const c = corridors.get(level.exit.corridor);
@@ -188,9 +298,9 @@ function buildExit() {
     return d > best.d ? { p, d } : best;
   }, { p: c.anchorsV[0], d: -1 }).p.clone();
   exitObj = new THREE.Group();
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.06, 12, 48), new THREE.MeshBasicMaterial({ color: 0x9ff5ef }));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.06, 12, 48), new THREE.MeshBasicMaterial({ color: 0x9ff5ef, fog: false }));
   ring.position.y = 1.2; exitObj.add(ring);
-  const glow = new THREE.Mesh(new THREE.CircleGeometry(0.86, 40), new THREE.MeshBasicMaterial({ color: 0x3fd0c9, transparent: true, opacity: 0.35, side: THREE.DoubleSide }));
+  const glow = new THREE.Mesh(new THREE.CircleGeometry(0.86, 40), new THREE.MeshBasicMaterial({ color: 0x3fd0c9, transparent: true, opacity: 0.35, side: THREE.DoubleSide, fog: false }));
   glow.position.y = 1.2; exitObj.add(glow);
   const l = new THREE.PointLight(0x5fe8e0, 30, 12, 1.2); l.position.y = 1.2; exitObj.add(l);
   exitObj.position.copy(exitPos);
@@ -199,6 +309,277 @@ function buildExit() {
 }
 
 // ---------- Start / Neustart ----------
+// ---------- Startaufzug ----------
+// Die Aufzüge sind die grünen Kabinen des Nachbaus (aufzug1/aufzug2 jedes Flurs, mit echter Frontwand und Türlaibung
+// tuer1/tuer2). Zum Wählen der Stufe steht man in einer Kopie einer Kabine (klon, weit weg vom Geflecht, Türen zu).
+// START: kurzes Lichtzucken, dabei wechselt man unbemerkt in die gleiche Kabine eines weit entfernten Startflurs;
+// Fahrt (Ruckeln, Brummen, Stockwerksanzeige), Gong, die grünen Schiebetüren gleiten auf – dann läuft die Zeit.
+// Kabinenrahmen: Ursprung = Türmitte auf Bodenhöhe in der Flurwand, x entlang der Wand, y = oben, z = in die Kabine.
+const LEER = new THREE.Vector3(0, 400, 0);                          // Warteposition außerhalb des Geflechts
+const kabine = new THREE.Group(); kabine.matrixAutoUpdate = false; scene.add(kabine);
+const geschuetzt = new Set();   // Texturen des Klons (beim Stufenwechsel nicht freigeben)
+let klon = null, aufzug = 'aus', panelHover = null, fahrtStock = 0, fahrtStock0 = 5;   // aus | wahl | fahrt | offen
+const achse = (i, s = 1) => { const v = new THREE.Vector3(); v.setComponent(i, s); return v; };
+function kabinenRahmen(c, name) {
+  const nr = name.slice(-1), bi = c.boxes.findIndex(b => b.name === name), ti = c.boxes.findIndex(b => b.name === 'tuer' + nr),
+        fi = c.boxes.findIndex(b => b.name === 'flur');
+  if (bi < 0 || ti < 0 || fi < 0 || (c.schwere && c.schwere !== 'Boden')) return null;   // Aufzug nur, wo man auf dem Boden läuft
+  const B = c.box3[bi], T = c.box3[ti], F = c.box3[fi];
+  const ui = [0, 1, 2].find(i => Math.abs(c.upV.getComponent(i)) > 0.9), us = Math.sign(c.upV.getComponent(ui));
+  let ni = -1, ns = 0;
+  for (let i = 0; i < 3; i++) {
+    if (i === ui) continue;
+    if (Math.abs(B.max.getComponent(i) - F.min.getComponent(i)) < 0.05) { ni = i; ns = 1; }
+    else if (Math.abs(B.min.getComponent(i) - F.max.getComponent(i)) < 0.05) { ni = i; ns = -1; }
+  }
+  if (ni < 0) return null;
+  const ai = 3 - ui - ni;
+  const u = achse(ui, us), n = achse(ni, ns), z = n.clone().negate(), x = u.clone().cross(z);   // rechtshändig
+  const o = new THREE.Vector3();
+  o.setComponent(ai, (T.min.getComponent(ai) + T.max.getComponent(ai)) / 2);
+  o.setComponent(ni, ns > 0 ? T.max.getComponent(ni) : T.min.getComponent(ni));
+  o.setComponent(ui, us > 0 ? T.min.getComponent(ui) : T.max.getComponent(ui));
+  const m = new THREE.Matrix4().makeBasis(x, u, z).setPosition(o), inv = m.clone().invert();
+  const lb = B.clone().applyMatrix4(inv), tb = T.clone().applyMatrix4(inv);   // Kabine / Türlaibung im eigenen Rahmen
+  return { c, name, B, m, o, x, u, z, n, lb, tb, wand: tb.max.z, gespiegelt: !!c.spiegel };
+}
+function kabineFrei(k) {   // ganz in der Kugel, keine Öffnung in der Kabine und keine direkt vor der Tür
+  const r = k.B.clone().expandByScalar(1.6), R = level.sphereRadius - 0.3;
+  for (let i = 0; i < 8; i++) if (new THREE.Vector3(i & 1 ? r.max.x : r.min.x, i & 2 ? r.max.y : r.min.y, i & 4 ? r.max.z : r.min.z).length() > R) return false;
+  const g = k.B.clone().expandByScalar(0.3), vor = k.o.clone().addScaledVector(k.n, 1.0);
+  return !openings.some(op => (op.a === k.c.id || op.b === k.c.id) && (g.containsPoint(op.centerV) || op.centerV.distanceTo(vor) < 1.6));
+}
+function kabinen() {
+  const out = [];
+  for (const c of corridors.values()) for (const nm of ['aufzug1', 'aufzug2']) { const k = kabinenRahmen(c, nm); if (k && kabineFrei(k)) out.push(k); }
+  return out;
+}
+function zielKabine() {   // weit vom Ausgang, möglichst wie der Klon (gleiche Kabine, nicht gespiegelt)
+  const ks = kabinen(); if (!ks.length) return null;
+  const d = id => level.distances[id] ?? 0, dmax = Math.max(1, ...ks.map(k => d(k.c.id)));
+  const wert = k => 3 * d(k.c.id) / dmax - (k.gespiegelt ? 1 : 0) - (k.name !== klon.typ ? 0.7 : 0) + 0.8 * Math.random();
+  return ks.sort((p, q) => wert(q) - wert(p))[0];
+}
+// Kopie einer Kabine samt Frontwand (Dreiecke im Kabinenkörper, gleiche Textur)
+function klonBauen() {
+  const ks = kabinen().filter(k => !k.gespiegelt);
+  const k = ks.find(k => k.name === 'aufzug1') || ks[0] || kabinen()[0]; if (!k) return;
+  const inv = k.m.clone().invert(), g = k.B.clone().expandByScalar(0.4), gruppe = new THREE.Group(), va = new THREE.Vector3();
+  for (const mesh of worldMeshes.filter(m => m.userData.flur === k.c.id)) {
+    const geo = mesh.geometry, pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv, idx = geo.index;
+    const M = new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld), NM = new THREE.Matrix3().getNormalMatrix(M);
+    const P = [], N = [], T = [], anz = idx ? idx.count : pos.count;
+    for (let f = 0; f < anz; f += 3) {
+      const ii = [0, 1, 2].map(j => idx ? idx.getX(f + j) : f + j);
+      if (!ii.some(i => g.containsPoint(va.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld)))) continue;
+      for (const i of ii) {
+        va.fromBufferAttribute(pos, i).applyMatrix4(M); P.push(va.x, va.y, va.z);
+        va.fromBufferAttribute(nor, i).applyMatrix3(NM).normalize(); N.push(va.x, va.y, va.z);
+        if (uv) T.push(uv.getX(i), uv.getY(i));
+      }
+    }
+    if (!P.length) continue;
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); bg.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    if (T.length) bg.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2));
+    const mat = mesh.material.clone(); for (const tx of [mat.map, mat.normalMap]) if (tx) geschuetzt.add(tx);
+    gruppe.add(new THREE.Mesh(bg, mat));
+  }
+  gruppe.position.copy(LEER); gruppe.visible = false; scene.add(gruppe);
+  klon = { gruppe, typ: k.name, lb: k.lb, tb: k.tb, quelle: k.c.id };
+  kabineAusstatten(k.lb, k.tb);
+}
+// Türflügel: abgenutzter grüner Schichtstoff (piranesi/aufzug_tuer.py), dunkle Gummikanten, Stahl-Trittleiste unten –
+// wie im Probe-Flur. Die Flügel greifen 10 cm in die Laibung und 30 cm in den Sturz (kein Lichtspalt).
+const tl = new THREE.TextureLoader();
+const tTex = tl.load('aufzug_tuer.jpg'), tNor = tl.load('aufzug_tuer_n.jpg'); tTex.colorSpace = THREE.SRGBColorSpace;
+for (const t of [tTex, tNor]) { t.anisotropy = 8; geschuetzt.add(t); }
+const gruen = new THREE.MeshStandardMaterial({ map: tTex, normalMap: tNor, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.82, metalness: 0.0 });
+const gruenS = gruen.clone(); gruenS.map = tTex.clone(); gruenS.normalMap = tNor.clone();   // gespiegelt: Stoßkante zur Türmitte
+for (const t of [gruenS.map, gruenS.normalMap]) { t.wrapS = THREE.RepeatWrapping; t.repeat.x = -1; t.offset.x = 1; t.needsUpdate = true; geschuetzt.add(t); }
+const kante = new THREE.MeshStandardMaterial({ color: 0x14281f, roughness: 0.8 });
+const stahl = new THREE.MeshStandardMaterial({ color: 0x6f7573, roughness: 0.7, metalness: 0.35 });
+const DICKE = 0.035, UEBER = 0.30;
+// Bedienfeld (Canvas-Textur) innen an der Frontwand neben der Tür
+const pcv = document.createElement('canvas'); pcv.width = 512; pcv.height = 768;
+const ptex = new THREE.CanvasTexture(pcv); ptex.colorSpace = THREE.SRGBColorSpace;
+const panel = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: ptex, toneMapped: false })); kabine.add(panel);
+// Infotafel an der Rückwand der Kabine: Ziel und Steuerung (statt Startkarte)
+const icv = document.createElement('canvas'); icv.width = 1024; icv.height = 720;
+const itex = new THREE.CanvasTexture(icv); itex.colorSpace = THREE.SRGBColorSpace; itex.anisotropy = 8;
+const tafel = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: itex, toneMapped: false })); tafel.rotation.y = Math.PI; kabine.add(tafel);
+function tafelZeichnen() {
+  const g = icv.getContext('2d'), W = 1024, H = 720;
+  g.fillStyle = '#7d8483'; g.fillRect(0, 0, W, H); g.fillStyle = '#0b0f0e'; g.fillRect(10, 10, W - 20, H - 20);
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.fillStyle = '#ebe7dd'; g.font = '800 58px Archivo, sans-serif'; g.fillText('Piranesi Labyrinth', 48, 92);
+  g.fillStyle = '#cfcbc1'; g.font = '400 27px Archivo, sans-serif';
+  ['Jeder Flur hat seine eigene Schwerkraft: Was hier die Wand ist,', 'ist nebenan der Boden. Finde den leuchtenden Ausgang.',
+   'Am Bedienfeld neben der Tür: START drücken.'].forEach((t, i) => g.fillText(t, 48, 142 + i * 36));
+  const zeilen = [['Laufen', 'W A S D · Maus · Shift schneller'], ['Springen', 'Leertaste – unter einer Öffnung: hindurch'],
+    ['Öffnungen', 'hineinlaufen, -fallen, gegen die Brüstung – oder Klick / E'], ['Leiter', 'darauf zu: hoch · davon weg: runter'],
+    ['H · L · R', 'Hinweis · Stirnlampe · zurück auf sicheren Boden'], ['Esc', 'Pause, Helligkeit, Maus, Lautstärke'],
+    ['Quest', 'linker Stick gehen · rechter Stick drehen'], ['', 'Trigger Öffnung/Bedienfeld · A Sprung · B Hinweis'], ['', 'X Stirnlampe']];
+  zeilen.forEach(([k, t], i) => { const y = 290 + i * 50;
+    g.fillStyle = '#3fd0c9'; g.font = '700 28px Archivo, sans-serif'; g.fillText(k, 48, y);
+    g.fillStyle = '#ebe7dd'; g.font = '400 28px Archivo, sans-serif'; g.fillText(t, 250, y); });
+  itex.needsUpdate = true;
+}
+tafelZeichnen(); document.fonts?.ready.then(tafelZeichnen);
+const kabTeile = [];   // Türflügel (Kollision, solange man in dieser Kabine ist)
+const bau = new THREE.Group(); kabine.add(bau);
+const kl = new THREE.PointLight(0xc8f0d0, 1.6, 3.5, 1.8); kabine.add(kl); kabine.userData.licht = kl;
+function kabineAusstatten(lb, tb) {   // Türflügel, Bedienfeld und Licht passend zur Kabine lb / Laibung tb
+  kabine.userData.lb = lb; kabine.userData.wand = tb.max.z;
+  for (const o of [...bau.children]) { bau.remove(o); o.traverse(m => { if (m.isMesh) { m.geometry.disposeBoundsTree?.(); m.geometry.dispose(); } }); }
+  kabTeile.length = 0;
+  const TW = tb.max.x - tb.min.x, TM = (tb.min.x + tb.max.x) / 2, TH = tb.max.y, LB = TW / 2 + 0.10, zw = (tb.min.z + tb.max.z) / 2;
+  kabine.userData.tueren = [-1, 1].map(s => {
+    const g = new THREE.Group();
+    const blatt = new THREE.Mesh(new THREE.BoxGeometry(LB, TH + UEBER, DICKE), [kante, kante, kante, kante, s < 0 ? gruen : gruenS, s < 0 ? gruenS : gruen]);
+    blatt.position.y = (TH + UEBER) / 2 - 0.02; g.add(blatt); blatt.geometry.computeBoundsTree(); kabTeile.push(blatt);
+    for (const z of [-DICKE / 2 - 0.002, DICKE / 2 + 0.002]) {   // Trittleiste beidseitig
+      const l = new THREE.Mesh(new THREE.BoxGeometry(LB - 0.01, 0.12, 0.004), stahl); l.position.set(0, 0.07, z); g.add(l);
+    }
+    g.position.set(TM + s * LB / 2, 0, zw); bau.add(g);
+    g.userData.x0 = g.position.x; g.userData.s = s; g.userData.weg = LB + 0.02; return g;
+  });
+  // Bedienfeld auf der breiteren Wandseite neben der Tür, zur Kabine hin
+  const links = tb.min.x - lb.min.x, rechts = lb.max.x - tb.max.x, seite = rechts >= links ? 1 : -1, seg = Math.max(links, rechts);
+  const pb = Math.min(0.32, seg - 0.2);
+  panel.scale.set(pb, pb * 1.5, 1);
+  panel.position.set(seite > 0 ? tb.max.x + 0.08 + (seg - 0.08) / 2 : tb.min.x - 0.08 - (seg - 0.08) / 2, 1.25, tb.max.z + 0.03);
+  kl.position.set((lb.min.x + lb.max.x) / 2, lb.max.y - 0.35, (tb.max.z + lb.max.z) / 2);
+  const tw = Math.min(1.5, lb.max.x - lb.min.x - 0.5);
+  tafel.scale.set(tw, tw * 720 / 1024, 1); tafel.position.set((lb.min.x + lb.max.x) / 2, 1.5, lb.max.z - 0.04);
+}
+// VR: im Aufzug (Wahl/Fahrt) bleibt der Kopf in der Kabine – beim ersten Bild über die Kabinenmitte setzen,
+// danach körperliches Gehen nur innerhalb der Kabine
+function kopfInKabine() {
+  const lb = aufzug === 'wahl' ? klon.lb : kabine.userData.lb; if (!lb) return;
+  const k = kopfVersatz();
+  if (neuZentrieren) { yawObj.position.sub(k); neuZentrieren = false; return; }
+  const welt = dolly.localToWorld(k.clone()), lokal = kabine.worldToLocal(welt.clone());
+  const z = lokal.clone();
+  z.x = THREE.MathUtils.clamp(z.x, lb.min.x + 0.25, lb.max.x - 0.25); z.z = THREE.MathUtils.clamp(z.z, kabine.userData.wand + 0.2, lb.max.z - 0.25);
+  if (z.distanceToSquared(lokal) < 1e-8) return;
+  const d = kabine.localToWorld(z).sub(welt).applyQuaternion(dolly.quaternion.clone().invert()); d.y = 0;
+  yawObj.position.add(d);
+}
+function kabTeileAus() { for (const o of kabTeile) { const i = worldMeshes.indexOf(o); if (i >= 0) worldMeshes.splice(i, 1); } }
+// Mittel/Schwer vorerst ausgeblendet (Nutzerwunsch 04.12., noch aus Scan-Fluren) – zum Einschalten wieder anhängen:
+// ['mittel', 'Mittel', '40 Flure'], ['schwer', 'Schwer', '85 Flure']
+const STUFEN = [['', 'Einfach', '16 Flure']];
+const KNOEPFE = [...STUFEN.map((s, i) => ({ id: s[0], x: 56, y: 222 + i * 118, w: 400, h: 96 })), { id: 'start', x: 106, y: 590, w: 300, h: 120 }];
+let ladeText = '';
+function panelZeichnen() {
+  const g = pcv.getContext('2d');
+  g.fillStyle = '#8d9493'; g.fillRect(0, 0, 512, 768);
+  g.fillStyle = '#b5bbba'; g.fillRect(8, 8, 496, 752);
+  // Anzeige
+  g.fillStyle = '#050807'; g.fillRect(40, 34, 432, 158);
+  g.fillStyle = '#7dffb0'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  let zeile1 = 'Stufe wählen', zeile2 = '';
+  if (aufzug === 'fahrt') { zeile1 = fahrtStock > 0 ? '▼  Fahrt' : 'Halt'; zeile2 = String(fahrtStock); }
+  else if (aufzug === 'offen') { zeile1 = 'Viel Glück'; zeile2 = '0'; }
+  else if (!level) { zeile1 = ladeText || 'Lade …'; }
+  else if (letzteZeit) { zeile1 = 'Geschafft in'; zeile2 = letzteZeit; }
+  else zeile1 = 'Bereit – START';
+  g.font = '600 40px Archivo, sans-serif'; g.fillText(zeile1, 256, zeile2 ? 78 : 113);
+  if (zeile2) { g.font = '800 72px Archivo, sans-serif'; g.fillText(zeile2, 256, 148); }
+  for (const k of KNOEPFE) {
+    const st = k.id === 'start', aktiv = st ? !!level && aufzug === 'wahl' : k.id === stufe, hot = panelHover === k.id;
+    g.fillStyle = st ? (aktiv ? '#2fbf8f' : '#6d7473') : aktiv ? '#1d3533' : '#2a2f2e';
+    g.beginPath(); g.roundRect(k.x, k.y, k.w, k.h, st ? 60 : 14); g.fill();
+    g.lineWidth = hot ? 8 : 3; g.strokeStyle = hot ? '#ffffff' : aktiv ? '#3fd0c9' : '#4a5150'; g.stroke();
+    g.fillStyle = st ? '#06140f' : aktiv ? '#3fd0c9' : '#e8e4dc';
+    if (st) { g.font = '800 54px Archivo, sans-serif'; g.fillText('START', 256, k.y + k.h / 2 + 2); }
+    else { const s = STUFEN.find(s => s[0] === k.id);
+      g.font = '700 40px Archivo, sans-serif'; g.fillText(s[1], 256, k.y + 38);
+      g.font = '400 26px Archivo, sans-serif'; g.fillText(s[2], 256, k.y + 74); }
+  }
+  ptex.needsUpdate = true;
+}
+function panelZiel() {   // welcher Knopf wird anvisiert?
+  const [o, d] = aimRay(); ray.set(o, d); ray.far = 3;
+  const h = ray.intersectObject(panel)[0]; if (!h) return null;
+  const px = h.uv.x * 512, py = (1 - h.uv.y) * 768;
+  return KNOEPFE.find(k => px > k.x && px < k.x + k.w && py > k.y && py < k.y + k.h)?.id ?? null;
+}
+function panelKlick() {
+  const z = panelZiel(); if (z === null || aufzug !== 'wahl') return;
+  ton('klick');
+  if (z === 'start') { if (level) aufzugStart(); }
+  else if (z !== stufe || !level) ladeStufe(z);
+  panelZeichnen();
+}
+function inAufzug() {   // Spieler in die Kabinen-Kopie, Türen zu
+  if (!klon) { say('Der Aufzug wird noch geladen …'); return; }
+  aufzug = 'wahl'; playing = false; current = null; vf = 0;
+  kabTeileAus(); kabineAusstatten(klon.lb, klon.tb);   // Türen zu
+  klon.gruppe.visible = true;
+  kabine.matrix.makeTranslation(LEER.x, LEER.y, LEER.z); kabine.updateMatrixWorld(true);
+  const { lb } = klon;
+  dolly.position.copy(LEER).add(new THREE.Vector3((lb.min.x + lb.max.x) / 2, 0, (klon.tb.max.z + lb.max.z) / 2)); dolly.quaternion.identity();
+  yawObj.rotation.set(0, 0, 0); yawObj.position.set(0, 0, 0); pitch = 0; camera.rotation.x = 0; neuZentrieren = true;
+  if (!renderer.xr.isPresenting) camera.position.set(0, 1.65, 0);
+  menuZu(); panelZeichnen();
+}
+async function aufzugStart(test) {   // test = [Flur-Id, 'aufzug1'|'aufzug2'] erzwingt die Zielkabine (nur für Tests)
+  const k = test ? kabinenRahmen(corridors.get(test[0]), test[1]) : zielKabine();
+  if (!k) { aufzug = 'aus'; klon.gruppe.visible = false; newGame(); return; }
+  aufzug = 'fahrt'; letzteZeit = ''; fahrtStock0 = fahrtStock = 3 + Math.floor(Math.random() * 4); panelZeichnen();
+  ton('brumm', 4.6);
+  // Anfahren: Licht zuckt kurz – dabei wechselt man in die gleiche Kabine des Startflurs (Lage relativ zur Kabine bleibt)
+  await fadeTo(1, 0.12);
+  dolly.updateMatrixWorld(true);
+  const rel = new THREE.Matrix4().makeTranslation(-LEER.x, -LEER.y, -LEER.z).multiply(dolly.matrixWorld);
+  kabineAusstatten(k.lb, k.tb); kabine.matrix.copy(k.m); kabine.updateMatrixWorld(true);
+  new THREE.Matrix4().multiplyMatrices(k.m, rel).decompose(dolly.position, dolly.quaternion, new THREE.Vector3());
+  klon.gruppe.visible = false;
+  for (const o of kabTeile) worldMeshes.push(o);
+  current = k.c; lastSafe = { c: k.c, p: k.o.clone().addScaledVector(k.z, (k.wand + k.lb.max.z) / 2).addScaledVector(k.u, 0.05) };
+  window.__game.zielKabine = { flur: k.c.id, name: k.name, gespiegelt: k.gespiegelt };
+  await fadeTo(0, 0.3);
+  // Fahrt
+  const y0 = yawObj.position.y, x0 = yawObj.position.x;
+  await animate(4.2, k => {   // wie im Probe-Flur: Anfahr-/Bremsruck, Vibration, einzelne Schienenstöße, leichtes Schwanken
+    const st = Math.max(0, Math.ceil((1 - k) * fahrtStock0)); if (st !== fahrtStock) { fahrtStock = st; panelZeichnen(); }
+    const t = performance.now() / 1000;
+    const ruck = 0.05 * (k < 0.12 ? Math.sin(k * 110) * (0.12 - k) / 0.12 : 0) + 0.06 * (k > 0.82 ? Math.sin((k - 0.82) * 80) * (1 - k) / 0.18 : 0)
+               + 0.004 * Math.sin(t * 37) + 0.003 * Math.sin(t * 23.3) + 0.0025 * (Math.random() - 0.5) + (Math.random() < 0.012 ? 0.012 : 0);
+    const seite = 0.004 * Math.sin(t * 7.1) + 0.003 * Math.sin(t * 13.7);
+    yawObj.position.y = y0 + ruck; yawObj.position.x = x0 + seite;
+    if (!renderer.xr.isPresenting) { camera.rotation.x = pitch + ruck * 0.15; camera.rotation.z = seite * 0.6; }
+    kabFlacker = 0.75 + 0.25 * Math.sin(t * 30) * Math.sin(t * 7);
+  });
+  yawObj.position.y = y0; yawObj.position.x = x0; kabFlacker = 1; camera.rotation.z = 0; camera.rotation.x = pitch; fahrtStock = 0; panelZeichnen();
+  ton('gong'); await animate(0.7, () => {});
+  ton('tuer');
+  await animate(1.6, q => { const e = weich(q); for (const t of kabine.userData.tueren) t.position.x = t.userData.x0 + t.userData.s * e * t.userData.weg; });
+  kabTeileAus();   // offene Türflügel stecken in der Wand – keine Kollision mehr nötig
+  aufzug = 'offen'; panelZeichnen();
+  t0 = performance.now(); hints = 0; playing = true;
+  say('Finde den Ausgang. Die Schwerkraft gilt nur in deinem Flur.', 4200);
+}
+// Töne (WebAudio, erst nach einer Nutzeraktion)
+function ton(art, dauer = 1) {
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume();
+    if (!master) { master = ac.createGain(); master.gain.value = lautF; master.connect(ac.destination); }
+    const t = ac.currentTime, g = ac.createGain(); g.connect(master);
+    const osz = (f, typ = 'sine') => { const o = ac.createOscillator(); o.type = typ; o.frequency.value = f; o.connect(g); o.start(t); return o; };
+    if (art === 'klick') { const o = osz(1800, 'square'); g.gain.setValueAtTime(0.04, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05); o.stop(t + 0.06); }
+    if (art === 'gong') { for (const [f, v] of [[880, 0.18], [1320, 0.08]]) { const gg = ac.createGain(); gg.connect(master); const o = ac.createOscillator(); o.frequency.value = f; o.connect(gg); gg.gain.setValueAtTime(v, t); gg.gain.exponentialRampToValueAtTime(0.0001, t + 1.6); o.start(t); o.stop(t + 1.7); } }
+    if (art === 'brumm') { const a = osz(55, 'sawtooth'), b = osz(110); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05, t + 0.5); g.gain.setValueAtTime(0.05, t + dauer - 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dauer); a.stop(t + dauer); b.stop(t + dauer); }
+    if (art === 'tuer') { const n = ac.createBufferSource(), buf = ac.createBuffer(1, ac.sampleRate * 1.4, ac.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.5; n.buffer = buf; const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 400;
+      n.connect(f); f.connect(g); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4); n.start(t); }
+  } catch (e) {}
+}
+
+panelZeichnen(); ladeStufe('');   // einfache Stufe vorladen
+
 function placeIn(c, p) {
   current = c; vf = 0; fallen = 0;
   dolly.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), c.upV);
@@ -214,42 +595,111 @@ function newGame() {
   const s = level.starts[Math.floor(Math.random() * level.starts.length)];
   const c = corridors.get(s);
   placeIn(c, c.anchorsV[Math.floor(Math.random() * c.anchorsV.length)].clone());
-  t0 = performance.now(); hints = 0; playing = true; $('card').style.display = 'none';
+  t0 = performance.now(); hints = 0; playing = true;
   say('Finde den Ausgang. Die Schwerkraft gilt nur in deinem Flur.', 4200);
 }
-$('play').onclick = () => { if (!level) return; newGame(); renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); };
-try { const vb = VRButton.createButton(renderer); $('vrslot').append(vb); } catch (e) {}
+// ---------- Pause-Menü (Esc) ----------
+let pause = false, pauseAb = 0, menuSeit = 0, zuSeit = 0, ohnePause = false, siege = 0, letzteZeit = '';
+// Maus: immer gefangen (Pointer Lock), der Mauszeiger ist das Fadenkreuz und erscheint nur im Esc-Menü.
+const steuert = () => document.pointerLockElement === renderer.domElement;
+function fangen() {
+  const r = renderer.domElement.requestPointerLock?.();
+  r?.catch?.(() => setTimeout(() => { if (!pause && !steuert()) say('Klick ins Bild, um weiterzuspielen.', 2500); }, 400));
+}
+// Esc bei gefangener Maus nimmt sich Chrome selbst (gibt die Maus frei). Damit trotzdem EIN Esc das Menü öffnet,
+// wird jeder ungewollte Verlust der Maus erkannt: Ereignis pointerlockchange, jedes Bild nachgeprüft, und Esc-Loslassen.
+let warGefangen = false;
+function mausPruefen() {
+  const an = steuert();
+  if (warGefangen && !an && !ohnePause && !pause && bereit()) menuAuf();
+  warGefangen = an;
+}
+const bereit = () => aufzug !== 'aus' || playing || !!current;   // Spiel geladen (Menü in jedem Zustand, auch nach dem Sieg)
+function menuAuf() {
+  if (pause || renderer.xr.isPresenting) return;
+  pause = true; pauseAb = menuSeit = performance.now(); $('card').style.display = 'grid'; $('cross').style.display = 'none';
+  if (document.pointerLockElement) { ohnePause = true; document.exitPointerLock(); setTimeout(() => ohnePause = false, 300); }   // Maus frei für die Regler
+}
+function menuZu() {
+  if (!pause) return;
+  pause = false; zuSeit = performance.now(); $('card').style.display = 'none';
+  if (playing) t0 += performance.now() - pauseAb;   // Pause zählt nicht zur Zeit
+}
+$('play').onclick = () => { ton('klick'); menuZu(); fangen(); };
+$('zumAufzug').onclick = () => { ton('klick'); menuZu(); playing = false; inAufzug(); fangen(); };
+addEventListener('keydown', e => {
+  if (e.code !== 'Escape' || e.repeat) return;   // ohne Keyboard Lock gibt der Browser die Maus selbst frei -> pointerlockchange öffnet das Menü
+  e.preventDefault();
+  if (pause && performance.now() - menuSeit < 600) return;   // dasselbe Esc, mit dem der Browser gerade die Maus freigab
+  if (pause) { menuZu(); fangen(); } else if (bereit()) menuAuf();
+});
+addEventListener('keyup', e => {   // Esc losgelassen: falls Chrome das Drücken für sich behielt, öffnet spätestens jetzt das Menü
+  if (e.code === 'Escape' && !pause && performance.now() - zuSeit > 800 && !steuert() && bereit() && !renderer.xr.isPresenting) menuAuf();
+});
+try { const vb = VRButton.createButton(renderer); $('vrslot').append(vb); } catch (e) {}   // klein unten rechts, solange die Maus frei ist
 renderer.xr.addEventListener('sessionstart', () => {
   camera.position.set(0, 0, 0); neuZentrieren = true;
-  if (level && !playing) newGame();
-  setTimeout(() => say('Linker Stick: gehen. Rechter Stick: drehen. Trigger auf türkisen Rahmen: hindurch. B: Hinweis', 7000), 4500);
+  if (!playing && aufzug !== 'fahrt') inAufzug();
+  setTimeout(() => say('Linker Stick: gehen. Rechter Stick: drehen. Trigger, wenn der Strahl hell wird: durch die Öffnung. B: Hinweis', 7000), 4500);
 });
 renderer.xr.addEventListener('sessionend', () => { camera.position.set(0, 1.65, 0); camera.rotation.set(0, 0, 0); });
 
 // ---------- Eingabe Laptop ----------
 addEventListener('keydown', e => { keys[e.code] = true;
-  if (e.code === 'KeyE') useOpening(); if (e.code === 'KeyH') hint(); if (e.code === 'Space') jump(); if (e.code === 'KeyR' && playing) respawn('Zurückgesetzt.'); });
+  if (e.code === 'KeyE') useOpening(); if (e.code === 'KeyH') hint(); if (e.code === 'Space') jump(); if (e.code === 'KeyR' && playing) respawn('Zurückgesetzt.'); if (e.code === 'KeyL') lampeUm(); });
 addEventListener('keyup', e => keys[e.code] = false);
 renderer.domElement.addEventListener('click', () => {
-  if (!playing) return;
-  if (document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
-  else useOpening();
+  if ((!playing && aufzug !== 'wahl') || pause) return;
+  if (!steuert()) { fangen(); }
+  else if (aufzug === 'wahl') panelKlick(); else useOpening();
 });
 addEventListener('mousemove', e => {
-  if (document.pointerLockElement !== renderer.domElement || renderer.xr.isPresenting) return;
-  yawObj.rotation.y -= e.movementX * 0.0022;
-  pitch = Math.max(-1.45, Math.min(1.45, pitch - e.movementY * 0.0022)); camera.rotation.x = pitch;
+  if (!steuert() || renderer.xr.isPresenting) return;
+  const f = 0.0022 * mausF;
+  yawObj.rotation.y -= e.movementX * f;
+  pitch = Math.max(-1.45, Math.min(1.45, pitch - e.movementY * f)); camera.rotation.x = pitch;
 });
-document.addEventListener('pointerlockchange', () => { $('cross').style.display = document.pointerLockElement ? 'block' : 'none'; });
+// Mausempfindlichkeit (Faktor auf die frühere Geschwindigkeit, Standard 2×), wird im Browser gemerkt
+const speicher = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+let mausF = +(speicher.get('piranesiMaus') || 2);
+function mausSetzen(v) { mausF = Math.max(0.5, Math.min(4, Math.round(v * 10) / 10)); $('maus').value = mausF; $('mausW').textContent = mausF.toFixed(1); speicher.set('piranesiMaus', mausF); }
+mausSetzen(mausF); $('maus').oninput = e => mausSetzen(+e.target.value);
+function hellSetzen(v) { v = Math.max(0.2, Math.min(2, +v || 0.75)); renderer.toneMappingExposure = v; $('hell').value = v; $('hellW').textContent = v.toFixed(2); speicher.set('piranesiHell', v); }
+hellSetzen(speicher.get('piranesiHell') || 0.75); $('hell').oninput = e => hellSetzen(e.target.value);
+function lautSetzen(v) { lautF = Math.max(0, Math.min(1, +v)); if (master) master.gain.value = lautF; $('laut').value = lautF; $('lautW').textContent = Math.round(lautF * 100) + ' %'; speicher.set('piranesiLaut', lautF); }
+lautSetzen(speicher.get('piranesiLaut') ?? 0.8); $('laut').oninput = e => lautSetzen(e.target.value);
+addEventListener('keydown', e => { if (e.key === '+' || e.code === 'NumpadAdd') { mausSetzen(mausF + 0.2); say('Maus ' + mausF.toFixed(1), 900); } if (e.key === '-' || e.code === 'NumpadSubtract') { mausSetzen(mausF - 0.2); say('Maus ' + mausF.toFixed(1), 900); } });
+// Chromes Hinweisleiste („… Maus einblenden“) erscheint nur beim Fangen per Klick. Gibt die Seite die Maus selbst frei und
+// fängt sie sofort wieder (ohne Klick), fängt Chrome „still“ – ohne Leiste. Das passiert automatisch nach jedem Fangen, und mit P.
+let still = 0, stillGeht = true;   // 0 nichts | 1 warte auf Freigabe | 2 warte auf stilles Fangen
+function leisteWeg() {
+  if (!stillGeht || still || !steuert() || renderer.xr.isPresenting) return;
+  still = 1; ohnePause = true; document.exitPointerLock();
+}
+addEventListener('keydown', e => { if (e.code === 'KeyP') leisteWeg(); });
+document.addEventListener('pointerlockchange', () => {
+  const an = !!document.pointerLockElement;
+  if (an && still === 2) { still = 0; if (pause) { ohnePause = true; document.exitPointerLock(); setTimeout(() => ohnePause = false, 300); } else ohnePause = false; }
+  else if (an && still === 0) setTimeout(leisteWeg, 60);
+  else if (!an && still === 1) {
+    still = 2;
+    const r = renderer.domElement.requestPointerLock?.();
+    const fehl = () => { still = 0; ohnePause = false; stillGeht = false; if (!pause) say('Klick ins Bild, um weiterzuspielen.', 2500); };
+    if (r?.catch) r.catch(fehl); else setTimeout(() => { if (still === 2) fehl(); }, 800);
+    return;
+  }
+  $('cross').style.display = steuert() ? 'block' : 'none'; document.body.classList.toggle('lock', an);
+  mausPruefen();   // Esc -> Pause
+});
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
 // ---------- Eingabe Quest ----------
 const ctrls = [0, 1].map(i => {
   const c = renderer.xr.getController(i);
-  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({ color: 0x3fd0c9 }));
-  line.scale.z = 6; c.add(line); yawObj.add(c);
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({ color: 0x3fd0c9, transparent: true, opacity: 0.5, fog: false }));
+  line.scale.z = 6; c.add(line); c.userData.line = line; yawObj.add(c);
   c.addEventListener('connected', e => { c.userData.hand = e.data.handedness; c.userData.src = e.data; });
-  c.addEventListener('selectstart', () => { aimFrom = c; updateHover(); useOpening(); });
+  c.addEventListener('selectstart', () => { aimFrom = c; if (aufzug === 'wahl') { panelKlick(); return; } updateHover(); useOpening(); });
   return c;
 });
 let aimFrom = null, snapReady = true, btnPrev = {};
@@ -261,12 +711,13 @@ function readPads() {
   for (const src of ses.inputSources) {
     const gp = src.gamepad; if (!gp) continue;
     const ax = gp.axes.length >= 4 ? [gp.axes[2], gp.axes[3]] : [gp.axes[0], gp.axes[1]];
-    if (src.handedness === 'left') { mx = totzone(ax[0]); mz = totzone(ax[1]); }
+    if (src.handedness === 'left') { mx = totzone(ax[0]); mz = totzone(ax[1]);
+      const x = gp.buttons[4]?.pressed; if (x && !btnPrev.x) lampeUm(); btnPrev.x = x; }
     if (src.handedness === 'right') {
       if (Math.abs(ax[0]) > 0.7 && snapReady) { drehen(-Math.sign(ax[0]) * Math.PI / 6); snapReady = false; }
       if (Math.abs(ax[0]) < 0.3) snapReady = true;
       const a = gp.buttons[4]?.pressed, b = gp.buttons[5]?.pressed;
-      if (a && !btnPrev.a) jump(); if (b && !btnPrev.b) hint(); btnPrev = { a, b };
+      if (a && !btnPrev.a) jump(); if (b && !btnPrev.b) hint(); btnPrev.a = a; btnPrev.b = b;
     }
   }
   // Zielstrahl: rechter Controller, sonst linker
@@ -302,16 +753,16 @@ function updateHover() {
   }
   for (const op of openings) {
     const hot = op === hovered, hin = op === hintOp && performance.now() < hintUntil;
-    op.frame.material.color.set(hin ? 0xb6ff6a : 0x3fd0c9);
-    op.frame.material.opacity = hot || hin ? 1 : 0.55; op.plane.material.opacity = hot ? 0.18 : hin ? 0.12 : 0;
+    // keine sichtbaren Rahmen: die neue Schwerkraft soll überraschen – nur der Hinweis (H / B) leuchtet grün
+    op.frame.visible = hin; op.frame.material.color.set(0xb6ff6a); op.frame.material.opacity = 1;
+    op.plane.material.opacity = hin ? 0.12 : 0;
   }
   $('cross').classList.toggle('hot', !!hovered);
+  for (const c of ctrls) { const m = c.userData.line.material; m.color.set(hovered && c === aimFrom ? 0xffffff : 0x3fd0c9); m.opacity = hovered && c === aimFrom ? 1 : 0.5; }   // VR: Strahl leuchtet auf
 }
 function useOpening() {
   if (!hovered || busy || !playing) return;
-  const op = hovered, target = corridors.get(op.a === current.id ? op.b : op.a);
-  const dir = op.nV.clone().multiplyScalar(target.id === op.b ? 1 : -1);
-  transition(target, op.centerV.clone().addScaledVector(dir, 1.1), op.nV, op.centerV);
+  durch(hovered);
 }
 function hint() {
   if (!playing || !current) return;
@@ -326,18 +777,43 @@ function hint() {
 // ---------- Schwerkraft-Wechsel ----------
 // Sprung in den neuen Flur: auf einem Bogen durch die Öffnung (via), dabei dreht sich "oben" weich mit.
 const weich = k => k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
-async function transition(target, point, axis, via) {
+// Landeplatz im neuen Flur: freier Boden (neues Oben) möglichst direkt hinter der Öffnung – nie irgendwo im Raum
+function landeplatz(t, start, via, dir) {
+  const U = t.upV, D = U.clone().negate();
+  const t1 = new THREE.Vector3(Math.abs(U.x) < 0.9 ? 1 : 0, Math.abs(U.x) < 0.9 ? 0 : 1, 0).cross(U).normalize(), t2 = U.clone().cross(t1);
+  const inT = (p, r) => t.box3.some(b => b.clone().expandByScalar(r).containsPoint(p));
+  const flach = start.clone().addScaledVector(U, -start.dot(U));
+  let best = null, bestS = Infinity;
+  const tiefen = dir ? [1.1, 0.7, 1.5, 2.0, 2.6, 3.3] : [0];
+  const seit = [0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 2.3, -2.3];
+  for (const k of tiefen) for (const a of seit) for (const b of seit) {
+    const s = (dir ? via.clone().addScaledVector(dir, k) : start.clone()).addScaledVector(t1, a).addScaledVector(t2, b);
+    if (!inT(s, 0.05)) continue;
+    const h = cast(s, D, 9); if (!h) continue;
+    const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+    if (Math.abs(n.dot(U)) < 0.7 || !inT(h.point, 0.3)) continue;   // kein Boden bzw. durch das Loch zurück in den alten Flur
+    if (cast(h.point.clone().addScaledVector(U, 0.05), U, 1.75)) continue;   // kein Platz zum Stehen
+    const q = h.point.clone(); const sc = q.clone().addScaledVector(U, -q.dot(U)).distanceTo(flach) + 0.3 * Math.abs(q.clone().sub(start).dot(U));
+    if (sc < bestS) { bestS = sc; best = q; }
+  }
+  if (best) return best;
+  return t.anchorsV.reduce((b, a) => (!b || a.distanceTo(start) < b.distanceTo(start) ? a : b), null)?.clone() || null;
+}
+async function transition(target, point, axis, via, dir) {
   if (busy) return; busy = true;
   const u0 = up(), u1 = target.upV;
   const q = new THREE.Quaternion();
-  if (u0.dot(u1) < -0.99) q.setFromAxisAngle(axis ? axis.clone().normalize() : new THREE.Vector3(1, 0, 0).applyQuaternion(dolly.quaternion), Math.PI);
-  else q.setFromUnitVectors(u0, u1);
+  if (u0.dot(u1) < -0.99) {
+    // 180°: um die Blickrichtung drehen (nur der Horizont kippt, der Blick bleibt) – die kleinste Bewegung fürs Auge
+    const f = new THREE.Vector3(); camera.getWorldDirection(f); f.addScaledVector(u0, -f.dot(u0));
+    const ax = f.lengthSq() > 0.05 ? f.normalize() : axis ? axis.clone().normalize() : new THREE.Vector3(1, 0, 0).applyQuaternion(dolly.quaternion);
+    q.setFromAxisAngle(ax, Math.PI);
+  } else q.setFromUnitVectors(u0, u1);   // 90°: kürzester Bogen von altem zu neuem Oben
   const q0 = dolly.quaternion.clone(), q1 = q0.clone().premultiply(q);
+  if (q0.dot(q1) < 0) { q1.x *= -1; q1.y *= -1; q1.z *= -1; q1.w *= -1; }   // slerp auf dem kurzen Weg
   const p0 = dolly.position.clone();
   const start = point || p0.clone().addScaledVector(u0, 0.9);
-  const h = cast(start, u1.clone().negate(), 3.6);
-  let p1 = h ? h.point.clone() : null;
-  if (!p1) p1 = target.anchorsV.reduce((b, a) => (!b || a.distanceTo(start) < b.distanceTo(start) ? a : b), null)?.clone() || p0.clone();
+  const p1 = landeplatz(target, start, via, dir) || p0.clone();
   // Scheitelpunkt: Füße gehen knapp unter der Öffnungsmitte hindurch (bzw. kleiner Hüpfer beim Hineinlaufen)
   const mitteOben = u0.clone().add(u1);
   const scheitel = via ? via.clone().addScaledVector(mitteOben, -0.4)
@@ -357,7 +833,23 @@ async function respawn(text) {
   busy = true; await fadeTo(1, 0.2);
   placeIn(lastSafe.c, lastSafe.p); say(text); await fadeTo(0, 0.3); busy = false;
 }
-function jump() { if (playing && vf === 0 && !busy) vf = -3.6; }
+// Öffnung ohne Klicken: über einem (Sprung hindurch) oder mit hoher Brüstung (gegen die Öffnung laufen = hindurchsteigen)
+function oeffnungIn(o, d, weit) {
+  const mine = openings.filter(op => op.a === current.id || op.b === current.id); if (!mine.length) return null;
+  const h = cast(o, d, weit, mine.map(m => m.plane)); if (!h) return null;
+  if (cast(o, d, h.distance - 0.05)) return null;   // Wand davor
+  return mine.find(m => m.plane === h.object);
+}
+function durch(op) {
+  const target = corridors.get(op.a === current.id ? op.b : op.a), dir = op.nV.clone().multiplyScalar(target.id === op.b ? 1 : -1);
+  transition(target, op.centerV.clone().addScaledVector(dir, 1.1), op.nV, op.centerV, dir);
+}
+function jump() {
+  if (!playing || vf !== 0 || busy) return;
+  const U = up(), op = oeffnungIn(dolly.position.clone().addScaledVector(U, 1.5), U, 4.6);   // Öffnung über dem Kopf?
+  if (op) { durch(op); return; }
+  vf = -3.6;
+}
 
 function zoneAt(p) {
   const inside = c => c.box3.some(b => b.containsPoint(p));
@@ -370,14 +862,16 @@ function zoneAt(p) {
 const clock = new THREE.Clock(); let haengt = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
-  runAnims();
+  runAnims(); flackern(dt); mausPruefen();
   // Sicherung: hängt ein Übergang ohne laufende Animation, Spiel nach 2 s wieder freigeben
   if (busy && !anims.length) { haengt += dt; if (haengt > 2) { busy = false; haengt = 0; } } else haengt = 0;
-  if (playing && current && !busy) step(dt);
+  if (playing && current && !busy && !pause) step(dt);
   if (exitObj) exitObj.children[0].rotation.z += dt * 0.6;
-  if (playing) { const s = Math.floor((performance.now() - t0) / 1000); $('t').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+  if (playing) { const s = Math.floor(((pause ? pauseAb : performance.now()) - t0) / 1000); $('t').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
   $('f').textContent = current ? current.id : '–'; $('h').textContent = hints;
   if (playing && current) updateHover();
+  if (renderer.xr.isPresenting && (aufzug === 'wahl' || aufzug === 'fahrt')) kopfInKabine();
+  if (aufzug === 'wahl') { if (renderer.xr.isPresenting) readPads(); const z = panelZiel(); if (z !== panelHover) { panelHover = z; panelZeichnen(); } $('cross').classList.toggle('hot', z !== null); }
   renderer.render(scene, camera);
 });
 
@@ -417,7 +911,7 @@ function step(dt) {
   if (keys.KeyA || keys.ArrowLeft) mx -= 1; if (keys.KeyD || keys.ArrowRight) mx += 1;
   const mv = fwd.clone().multiplyScalar(-mz).addScaledVector(right, mx);
   if (mv.lengthSq() > 1) mv.normalize();
-  const speed = keys.ShiftLeft ? 3.6 : 2.2;
+  const speed = keys.ShiftLeft ? 4.8 : renderer.xr.isPresenting ? 2.6 : 3.0;   // m/s (Quest etwas langsamer, gegen Übelkeit)
   // Körperliches Gehen in VR: Kopf-Versatz im Spielbereich wird zur Bewegung der Spielfigur (mit Wänden)
   if (renderer.xr.isPresenting) {
     const kopf = kopfVersatz();
@@ -427,11 +921,27 @@ function step(dt) {
       yawObj.position.sub(kopf);   // Kopf wieder über die Füße der Spielfigur
     }
   }
-  dolly.position.add(gleiten(mv.multiplyScalar(speed * dt), U));
+  // Leiter: zur Wand hin = hinauf, von der Wand weg = hinunter, sonst festhalten; oben über die Kante nach vorn
+  const lt = leiterBei(); let klettern = false;
+  if (lt) {
+    const zu = -mv.dot(lt.n);
+    if (zu > 0.2 && lt.h < lt.len + 0.03) { dolly.position.addScaledVector(U, 1.4 * dt); klettern = true; }
+    else if (zu < -0.2 && lt.d > 0.15 && lt.h > 0.03 && lt.h < lt.len + 0.03) { dolly.position.addScaledVector(U, -1.4 * dt); mv.set(0, 0, 0); klettern = true; }
+    else if (lt.h > 0.08 && lt.d > 0.1) klettern = true;   // festhalten (auf der Kante oben läuft man normal)
+    if (klettern) { vf = 0; fallen = 0; if (lt.h < lt.len) mv.addScaledVector(lt.n, -mv.dot(lt.n)); }   // an der Leiter nur seitlich
+  }
+  const soll = mv.clone().multiplyScalar(speed * (klettern ? 0.5 : 1) * dt), ist = gleiten(soll.clone(), U);
+  dolly.position.add(ist);
+  // gegen eine Öffnung mit Brüstung gelaufen (Bewegung gebremst)? -> hindurchsteigen
+  if (!klettern && soll.lengthSq() > 1e-6 && ist.length() < 0.5 * soll.length()) {
+    const dir = soll.clone().normalize();
+    for (const hgt of [1.0, 1.6, 2.2]) { const op = oeffnungIn(dolly.position.clone().addScaledVector(U, hgt), dir, 0.9); if (op) { durch(op); return; } }
+  }
   // Boden / Fallen
   const o = dolly.position.clone().addScaledVector(U, 0.5);
-  const g = vf >= 0 ? cast(o, U.clone().negate(), 0.5 + 0.3 + vf * dt) : null;
-  if (g && vf >= 0) {
+  const g = klettern ? null : vf >= 0 ? cast(o, U.clone().negate(), 0.5 + 0.3 + vf * dt) : null;
+  if (klettern) { /* hängt an der Leiter */ }
+  else if (g && vf >= 0) {
     dolly.position.copy(g.point); vf = 0; fallen = 0;
     if (Math.random() < 0.1) lastSafe = { c: current, p: g.point.clone() };
   } else {
@@ -442,22 +952,19 @@ function step(dt) {
   const z = zoneAt(P);
   if (z && z !== current) {
     if (z.upV.dot(U) > 0.99) current = z;
-    else { const op = openings.find(o => (o.a === z.id && o.b === current.id) || (o.b === z.id && o.a === current.id)); transition(z, P, op?.nV); }
+    else { const op = openings.find(o => (o.a === z.id && o.b === current.id) || (o.b === z.id && o.a === current.id)); const dz = op && op.nV.clone().multiplyScalar(z.id === op.b ? 1 : -1); transition(z, P, op?.nV, op?.centerV, dz); }
   }
   if (fallen > 10 || dolly.position.length() > level.sphereRadius + 6) respawn('Du bist aus dem Labyrinth gefallen.');
   if (exitPos && current.id === level.exit.corridor && dolly.position.distanceTo(exitPos) < 1.4) win();
 }
 function win() {
-  playing = false; document.exitPointerLock?.();
-  const s = Math.floor((performance.now() - t0) / 1000);
-  say(`Ausgang gefunden! ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`, 6000);
-  $('ctitle').textContent = 'Ausgang gefunden';
-  $('ctext').textContent = `Zeit ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min, ${hints} Hinweise. Beim nächsten Mal startest du in einem anderen Flur.`;
-  $('play').textContent = 'Nochmal'; $('card').style.display = 'grid';
-  if (renderer.xr.isPresenting) setTimeout(() => { if (!playing) newGame(); }, 6500);
+  playing = false; siege++;
+  const s = Math.floor((performance.now() - t0) / 1000), z = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  say(`Ausgang gefunden! ${z} min, ${hints} Hinweise – der Aufzug holt dich ab.`, 5000);
+  setTimeout(async () => { await fadeTo(1, 0.5); letzteZeit = z; inAufzug(); await fadeTo(0, 0.5); }, 3800);
 }
 // Test-Zugang
-window.__game = { get current() { return current; }, dolly, corridors, openings, transition, newGame, get level() { return level; }, get busy() { return busy; }, keys, get playing() { return playing; }, renderer, camera, yawObj };
+window.__game = { get siege() { return siege; }, menuAuf, menuZu, get pause() { return pause; }, get current() { return current; }, kabinenRahmen, get klon() { return klon; }, cast, worldMeshes, kabTeile, dolly, corridors, openings, transition, newGame, ladeStufe, inAufzug, aufzugStart, get aufzug() { return aufzug; }, kabine, get level() { return level; }, get busy() { return busy; }, landeplatz, keys, get playing() { return playing; }, renderer, camera, yawObj };
 }
 </script>
 </body>

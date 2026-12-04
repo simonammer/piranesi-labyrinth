@@ -3,33 +3,44 @@ PIRANESI LABYRINTH – WebXR-Prototyp
 
 Inhalt des Ordners (alles zusammen lassen, Ordnerstruktur nicht verändern):
   index.html      das Spiel
-  welt.json       das 3D-Modell (15 Flure der kleinen Kugel, Wände 25 cm, Fototexturen aus dem Raumscan)
-  level.json      Schwerkraft je Flur, Öffnungen, Bodenpunkte, Start/Ausgang
+  level.json + welt_1.json, welt_2.json   Stufe „Einfach“: 16 Flure aus dem Nachbau des Flurs (Halle mit Rampe,
+                  grüne Aufzugkabinen), Fototexturen aus dem Raumscan, Schwerkraft je Flur auf Boden, Wand oder Decke
+  (die Welt ist auf zwei Dateien unter 25 MB verteilt – beide hochladen)
+  aufzug_tuer.jpg, aufzug_tuer_n.jpg   Textur der Aufzugtüren
   vendor/         three.js-Bibliotheken (offline, kein Internet nötig)
 
 1) Am Mac testen (Maus + Tastatur)
    Ein Doppelklick auf index.html funktioniert NICHT (Browser blockieren das Laden der Dateien).
    Stattdessen im Terminal:
-       cd "/Users/simon/Desktop/Master 3/VR:AR/07 claude/Piranesi_Labyrinth_WebXR"
+       cd "/Users/simon/Desktop/Master 3/VR:AR/07 claude/piranesi_projekt/spiel"
        python3 -m http.server 8000
    Dann im Browser: http://localhost:8000
-   Steuerung: ins Bild klicken, W A S D laufen, Maus umsehen, Leertaste springen,
-   türkisen Rahmen anvisieren + Klick (oder E) = hindurchgehen, H = Hinweis, R = zurücksetzen.
+   Steuerung: ins Bild klicken (Maus wird zum Fadenkreuz), W A S D laufen, Shift schneller, Maus umsehen,
+   Leertaste springen (unter einer Öffnung: hindurch), Öffnungen: hineinlaufen, hineinfallen, gegen die
+   Brüstung laufen oder anvisieren + Klick / E, Leiter: darauf zu = hoch, davon weg = runter,
+   H = Hinweis, L = Stirnlampe, R = zurück auf sicheren Boden, P = Chrome-Hinweisleiste ausblenden,
+   Esc = Pause und Einstellungen (Helligkeit, Maus, Lautstärke), nochmal Esc = weiter.
 
 2) Auf der Meta Quest 3 spielen (braucht eine https-Adresse)
    Am einfachsten mit GitHub Pages (kostenlos):
    a) Auf github.com ein Konto anlegen bzw. anmelden, "New repository" (z. B. "piranesi-labyrinth", Public).
    b) "uploading an existing file" wählen und den INHALT dieses Ordners hineinziehen
-      (index.html, welt.json, level.json und den Ordner vendor), dann "Commit changes".
+      (index.html, level.json, welt_1.json, welt_2.json, die beiden aufzug_tuer*.jpg und den Ordner vendor),
+      dann "Commit changes".
    c) Repository → Settings → Pages → Source: "Deploy from a branch", Branch: main, Ordner: / (root) → Save.
    d) Nach 1–2 Minuten erscheint dort die Adresse, z. B. https://DEINNAME.github.io/piranesi-labyrinth/
-   e) Diese Adresse im Browser der Quest öffnen, warten bis "Bereit." und auf "ENTER VR" tippen.
-      (Das Modell ist gut 20 MB groß – beim ersten Laden etwas Geduld.)
+   e) Diese Adresse im Browser der Quest öffnen, warten bis das Spiel geladen ist, und auf "ENTER VR" tippen.
+      (Das Modell ist knapp 30 MB groß – beim ersten Laden etwas Geduld.)
    Neue Version hochladen: im selben Repository "Add file" → "Upload files", Dateien erneut hineinziehen
    (gleichnamige werden ersetzt) → "Commit changes". Nach 1–2 Minuten ist die Seite aktualisiert;
    auf der Quest ggf. die Seite neu laden.
-   Grenze beim Hochladen im Browser: 25 MB pro Datei – welt.json ist deshalb darunter gehalten.
+   Grenze beim Hochladen im Browser: 25 MB pro Datei – alle Welt-Dateien sind deshalb darunter gehalten.
    Steuerung Quest: linker Stick laufen, rechter Stick drehen (in 30°-Schritten),
-   Trigger auf einen türkisen Rahmen = hindurchgehen, A = springen, B = Hinweis.
+   Trigger = Öffnung / Bedienfeld, A = springen, B = Hinweis, X = Stirnlampe.
+
+Start im Aufzug: Nach dem Laden steht man direkt in der grünen Aufzugkabine. An der Rückwand hängt eine
+Infotafel mit Ziel und Tasten. Am Bedienfeld neben der Tür START
+anvisieren + Klick bzw. Trigger. Der Aufzug fährt, hält mit Gong, die Türen öffnen sich –
+ab dann läuft die Zeit. Nach dem Ausgang geht es automatisch zurück in den Aufzug.
 
 Hinweis: Im Claude-Vorschaufenster läuft das Spiel nur am Bildschirm, VR ist dort gesperrt.

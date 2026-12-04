@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Probe-Flur – Nachbau</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #111; font-family: system-ui, sans-serif; }
+  canvas { display: block; }
+  #ui { position: fixed; left: 12px; top: 12px; background: rgba(20,20,20,.78); color: #eee; padding: 10px 14px;
+        border-radius: 8px; font-size: 13px; line-height: 1.5; max-width: 330px; }
+  #ui h1 { font-size: 15px; margin: 0 0 4px; }
+  #ui button { margin: 6px 6px 0 0; padding: 5px 10px; border: 0; border-radius: 5px; background: #2a7f86; color: #fff;
+               cursor: pointer; font-size: 13px; }
+  #ui button.aus { background: #555; }
+  #status { color: #9cd; }
+  #kreuz { position: fixed; left: 50%; top: 50%; width: 8px; height: 8px; margin: -5px; border: 1px solid rgba(255,255,255,.7); border-radius: 50%; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="kreuz"></div>
+<div id="ui">
+  <h1>Probe-Flur</h1>
+  <div id="status">Lade …</div>
+  <div id="hilfe">Start im Aufzug: ins Bild klicken, Bedienfeld anvisieren + Klick (Stufe, START).<br>Rundgang: W A S D laufen, Maus umsehen, Esc = Maus frei, L = Stirnlampe.<br>
+  Übersicht: ziehen = drehen, Mausrad = Zoom.</div>
+  <div>Version: <button id="vZwischen">Zwischen</button><button id="vSauber" class="aus">Sauber</button></div>
+  <button id="bAufzug">Aufzug-Start</button><button id="bRund">Rundgang</button><button id="bUeber" class="aus">Übersicht</button><button id="bDecke" class="aus">Decke aus</button><button id="bLampe" class="aus">Stirnlampe</button>
+  <div style="margin-top:6px">Maus <input id="maus" type="range" min="0.5" max="4" step="0.1" value="2" style="vertical-align:middle;width:140px"></div>
+  <div style="margin-top:6px">Helligkeit <input id="hell" type="range" min="0.2" max="2" step="0.05" value="0.75" style="vertical-align:middle;width:140px"></div>
+</div>
+<script>
+addEventListener('error', e => { const s = document.getElementById('status'); if (s) s.textContent = 'Fehler: ' + (e.message || e.target?.src || 'Datei nicht geladen'); }, true);
+addEventListener('unhandledrejection', e => { const s = document.getElementById('status'); if (s) s.textContent = 'Fehler: ' + (e.reason?.message || e.reason); });
+</script>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const status = document.getElementById('status');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.75;
+document.body.appendChild(renderer.domElement);
+// Nachtstimmung: kaum Grundlicht, dunkler Dunst, einzelne Leuchtbänder (teils aus, teils flackernd)
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x040505);
+scene.fog = new THREE.FogExp2(0x040505, 0.085);
+const grund = new THREE.AmbientLight(0x9fb0b0, 0.06); scene.add(grund); const nebel = scene.fog;
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 200); scene.add(camera);
+const lampe = new THREE.PointLight(0xfff1dc, 0, 12, 1.4); camera.add(lampe);   // Stirnlampe (L)
+
+async function ladeText(url) {   // mit Fortschrittsanzeige
+  const r = await fetch(url); if (!r.ok) throw new Error(url + ': ' + r.status);
+  const total = +r.headers.get('Content-Length') || 0, rd = r.body.getReader(), teile = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; teile.push(value); got += value.length;
+    status.textContent = total ? `Lade Raum … ${Math.round(got / total * 100)} %` : `Lade Raum … ${(got / 1e6).toFixed(1)} MB`; }
+  return new TextDecoder().decode(await new Blob(teile).arrayBuffer());
+}
+const info = await fetch('info.json').then(r => r.json());
+const versionen = {}; let aktiv = null, teile = {};
+async function zeige(name) {
+  if (!versionen[name]) {
+    status.textContent = 'Lade Raum …';
+    const txt = await ladeText(name === 'zwischen' ? 'raum_zwischen.json' : 'raum_sauber.json');
+    const gltf = await new Promise((res, rej) => new GLTFLoader().parse(txt, './', res, rej));
+    const t = {};
+    gltf.scene.traverse(o => {
+      if (!o.isMesh) return;
+      t[o.name] = o; const m = o.material;
+      if (m.normalMap) m.normalScale.set(0.35, 0.35);
+      for (const x of [m.map, m.normalMap]) if (x) { x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = 8; x.needsUpdate = true; }
+    });
+    if (t.Licht) t.Licht.visible = false;          // Leuchtbänder kommen unten einzeln dazu
+    versionen[name] = { obj: gltf.scene, teile: t };
+  }
+  if (aktiv) scene.remove(versionen[aktiv].obj);
+  aktiv = name; teile = versionen[name].teile; scene.add(versionen[name].obj);
+  document.getElementById('vZwischen').className = name === 'zwischen' ? '' : 'aus';
+  document.getElementById('vSauber').className = name === 'sauber' ? '' : 'aus';
+  if (teile.Aussen) teile.Aussen.visible = modus === 'rund';
+  for (const n of ['Decke']) if (teile[n]) teile[n].visible = !deckeAus;
+  status.textContent = 'Bereit.';
+}
+// Leuchtbänder: 1 = an, 0 = aus, 2 = flackert
+const zustand = [0, 0, 2, 1, 2, 0, 1, 0, 2, 1];   // am Ende der Rampe (erste zwei) dunkel
+const baender = info.lichter.map((p, i) => {
+  const z = zustand[i % zustand.length];
+  const mat = new THREE.MeshBasicMaterial({ color: z ? 0xe8f4e6 : 0x1a1c1b, fog: false });
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.02, 1.6), mat); m.position.set(p[0], p[1] + 0.285, p[2]); scene.add(m);
+  const hoch = p[1] > 2.5, I = hoch ? 10 : 3.2;   // in der hohen Halle kräftiger, damit Licht unten ankommt
+  const l = new THREE.PointLight(0xdfead8, z ? I : 0, hoch ? 16 : 8, 1.6); l.position.set(...p); scene.add(l);
+  return { z, mat, l, I, an: z > 0, t: Math.random() * 3 };
+});
+const kabLicht = info.kabinen.map(p => { const l = new THREE.PointLight(0xc8f0d0, 0.5, 3.5, 1.8); l.position.set(p[0], p[1] - 0.6, p[2]); scene.add(l); return l; });
+function flackern(dt) {
+  for (const b of baender) {
+    if (b.z !== 2) continue;
+    b.t -= dt;
+    if (b.t <= 0) { b.an = !b.an; b.t = b.an ? (Math.random() < 0.3 ? 1.5 + Math.random() * 3 : 0.04 + Math.random() * 0.25) : 0.03 + Math.random() * (Math.random() < 0.2 ? 1.2 : 0.15); }
+    b.l.intensity = b.an ? b.I * (0.8 + 0.2 * Math.random()) : 0;
+    b.mat.color.setHex(b.an ? 0xe8f4e6 : 0x1a1c1b);
+  }
+  kabLicht[0].intensity = (aufzug === 'aus' ? 0.9 : 1.6 * kabFlacker) * (0.85 + 0.15 * Math.sin(performance.now() * 0.013));
+}
+let modus = 'rund', deckeAus = false;
+await zeige('zwischen');
+
+// ---------- Rundgang ----------
+const geh = info.boxen.filter(b => !['luftraum', 'galerie'].includes(b.name));
+const AUG = 1.6, RAND = 0.3;
+const pos = new THREE.Vector3(...info.start); let yaw = Math.PI / 2, pitch = 0;
+{ const z = new THREE.Vector3(...info.blick).sub(pos); yaw = Math.atan2(-z.x, -z.z); }
+function boden(x) {   // Rampe im Westen: weicher S-Verlauf wie im Scan
+  const r = info.rampe, t = Math.min(1, Math.max(0, (x - r.x[0]) / (r.x[1] - r.x[0])));
+  return r.y[0] + (r.y[1] - r.y[0]) * t * t * (3 - 2 * t);
+}
+const frei = (x, z) => geh.some(b => (b.name !== 'tuer1' || aufzug === 'offen' || aufzug === 'aus') && x > b.min[0] - 0.01 && x < b.max[0] + 0.01 && z > b.min[2] - 0.01 && z < b.max[2] + 0.01);
+function erlaubt(p) {   // Körper (Radius RAND) muss ganz im Raum liegen – über Raumgrenzen hinweg (Flur -> Halle -> Podest)
+  if (!frei(p.x, p.z)) return false;
+  for (let i = 0; i < 8; i++) { const w = i * Math.PI / 4; if (!frei(p.x + RAND * Math.cos(w), p.z + RAND * Math.sin(w))) return false; }
+  return true;
+}
+const tasten = {};
+addEventListener('keydown', e => tasten[e.code] = true);
+addEventListener('keyup', e => tasten[e.code] = false);
+renderer.domElement.addEventListener('click', () => { if (modus !== 'rund') return; if (!document.pointerLockElement) renderer.domElement.requestPointerLock(); else if (aufzug === 'wahl') panelKlick(); });
+addEventListener('mousemove', e => {
+  if (modus === 'rund' && document.pointerLockElement) {
+    const f = 0.0022 * +document.getElementById('maus').value;
+    yaw -= e.movementX * f; pitch = Math.max(-1.4, Math.min(1.4, pitch - e.movementY * f));
+  } else if (modus === 'ueber' && e.buttons) { oyaw -= e.movementX * 0.006; opitch = Math.max(0.05, Math.min(1.5, opitch + e.movementY * 0.005)); }
+});
+
+// ---------- Übersicht ----------
+let oyaw = 0.6, opitch = 0.75, odist = 30;
+const mitte = new THREE.Vector3(); { const bb = new THREE.Box3().setFromObject(versionen[aktiv].obj); bb.getCenter(mitte); }
+const schnitt = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1.35);   // Deckenschnitt für Übersicht / „Decke aus“
+function schnittSetzen() { renderer.clippingPlanes = (modus === 'ueber' || deckeAus) ? [schnitt] : []; }
+addEventListener('wheel', e => { if (modus === 'ueber') odist = Math.max(4, Math.min(60, odist * (1 + e.deltaY * 0.001))); });
+
+function setzeModus(m) {
+  modus = m; document.getElementById('bRund').className = m === 'rund' ? '' : 'aus';
+  document.getElementById('bUeber').className = m === 'ueber' ? '' : 'aus';
+  if (teile.Aussen) teile.Aussen.visible = m === 'rund';
+  scene.fog = m === 'rund' ? nebel : null; grund.intensity = m === 'rund' ? 0.06 : 0.5; schnittSetzen();
+  if (m === 'ueber') document.exitPointerLock?.();
+}
+
+// ---------- Startaufzug (Probe) ----------
+// Man beginnt in der großen Aufzugkabine (kabine1) des Probe-Flurs, Türen zu. Bedienfeld innen rechts neben der Tür:
+// Stufe wählen, START → Fahrt (Ruckeln, Brummen, Stockwerksanzeige, flackerndes Kabinenlicht), Gong, Türen gleiten auf.
+const kb = info.boxen.find(b => b.name === 'kabine1'), tb = info.boxen.find(b => b.name === 'tuer1');
+const TX0 = tb.min[0], TX1 = tb.max[0], TM = (TX0 + TX1) / 2, TW = TX1 - TX0, BODEN = tb.min[1], TH = tb.max[1] - tb.min[1];
+const WAND_A = tb.min[2], WAND_I = tb.max[2];          // Wand Flurseite / Kabinenseite (z)
+const tl = new THREE.TextureLoader();
+const gTex = tl.load('aufzug_gruen.jpg'), gNor = tl.load('aufzug_gruen_n.jpg');
+gTex.colorSpace = THREE.SRGBColorSpace;
+for (const t of [gTex, gNor]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1.2, 4); t.anisotropy = 8; }
+// Türflügel: Schichtstoff wie die Kabinenwände (gleiche Textur), dunkle Gummikanten, Stahl-Trittleiste unten
+// Türfläche: abgenutzter Schichtstoff (Schmutz, Griffspuren, Kratzer, Dellen – piranesi/aufzug_tuer.py)
+const tTex = tl.load('aufzug_tuer.jpg'), tNor = tl.load('aufzug_tuer_n.jpg'); tTex.colorSpace = THREE.SRGBColorSpace;
+for (const t of [tTex, tNor]) t.anisotropy = 8;
+const gruen = new THREE.MeshStandardMaterial({ map: tTex, normalMap: tNor, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.82, metalness: 0.0 });
+const gruenS = gruen.clone(); gruenS.map = tTex.clone(); gruenS.normalMap = tNor.clone();
+for (const t of [gruenS.map, gruenS.normalMap]) { t.wrapS = THREE.RepeatWrapping; t.repeat.x = -1; t.offset.x = 1; t.needsUpdate = true; }
+const kante = new THREE.MeshStandardMaterial({ color: 0x14281f, roughness: 0.8 });
+const stahl = new THREE.MeshStandardMaterial({ color: 0x6f7573, roughness: 0.7, metalness: 0.35 });   // Trittleiste: gebürstet, matt
+const LB = TW / 2 + 0.10, DICKE = 0.035, UEBER = 0.30;   // Flügel greifen 10 cm in die Laibung und 30 cm in den Sturz
+const tueren = [-1, 1].map(s => {
+  const g = new THREE.Group();
+  const blatt = new THREE.Mesh(new THREE.BoxGeometry(LB, TH + UEBER, DICKE), [kante, kante, kante, kante, s < 0 ? gruen : gruenS, s < 0 ? gruenS : gruen]);   // Stoßkante (u = 1) immer zur Türmitte
+  blatt.position.y = (TH + UEBER) / 2 - 0.02; g.add(blatt);
+  for (const z of [-DICKE / 2 - 0.002, DICKE / 2 + 0.002]) {   // Trittleiste beidseitig
+    const l = new THREE.Mesh(new THREE.BoxGeometry(LB - 0.01, 0.12, 0.004), stahl); l.position.set(0, 0.07, z); g.add(l);
+  }
+  const x0 = TM + s * LB / 2; g.position.set(x0, BODEN, (WAND_A + WAND_I) / 2); scene.add(g);
+  return { g, x0, s };
+});
+// keine eigene Schwelle: der grüne Kabinenboden läuft wie beim zweiten Aufzug durch die Laibung
+// Bedienfeld innen an der Frontwand, auf der breiteren Seite neben der Tür
+const pcv = document.createElement('canvas'); pcv.width = 512; pcv.height = 768;
+const ptex = new THREE.CanvasTexture(pcv); ptex.colorSpace = THREE.SRGBColorSpace;
+const panel = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: ptex, toneMapped: false, fog: false }));
+{ const links = TX0 - kb.min[0], rechts = kb.max[0] - TX1, s = rechts >= links ? 1 : -1, seg = Math.max(links, rechts), b = Math.min(0.32, seg - 0.2);
+  panel.scale.set(b, b * 1.5, 1); panel.position.set(s > 0 ? TX1 + 0.08 + (seg - 0.08) / 2 : TX0 - 0.08 - (seg - 0.08) / 2, BODEN + 1.25, WAND_I + 0.03); }
+scene.add(panel);
+const STUFEN = [['einfach', 'Einfach', '15 Flure'], ['mittel', 'Mittel', '40 Flure'], ['schwer', 'Schwer', '85 Flure']];
+const KNOEPFE = [...STUFEN.map((s, i) => ({ id: s[0], x: 56, y: 222 + i * 118, w: 400, h: 96 })), { id: 'start', x: 106, y: 590, w: 300, h: 120 }];
+let aufzug = 'wahl', stufe = 'einfach', hover = null, stock = 0, ruck = 0, seite = 0;
+function panelZeichnen() {
+  const g = pcv.getContext('2d');
+  g.fillStyle = '#8d9493'; g.fillRect(0, 0, 512, 768); g.fillStyle = '#b5bbba'; g.fillRect(8, 8, 496, 752);
+  g.fillStyle = '#050807'; g.fillRect(40, 34, 432, 158);
+  g.fillStyle = '#7dffb0'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  let z1 = 'Stufe wählen', z2 = '';
+  if (aufzug === 'fahrt') { z1 = stock > 0 ? '▼  Fahrt' : 'Halt'; z2 = String(stock); }
+  else if (aufzug === 'offen') { z1 = 'Viel Glück'; z2 = '0'; }
+  g.font = '600 40px system-ui, sans-serif'; g.fillText(z1, 256, z2 ? 78 : 113);
+  if (z2) { g.font = '800 72px system-ui, sans-serif'; g.fillText(z2, 256, 148); }
+  for (const k of KNOEPFE) {
+    const st = k.id === 'start', aktiv = st ? aufzug === 'wahl' : k.id === stufe, hot = hover === k.id;
+    g.fillStyle = st ? (aktiv ? '#2fbf8f' : '#6d7473') : aktiv ? '#1d3533' : '#2a2f2e';
+    g.beginPath(); g.roundRect(k.x, k.y, k.w, k.h, st ? 60 : 14); g.fill();
+    g.lineWidth = hot ? 8 : 3; g.strokeStyle = hot ? '#ffffff' : aktiv ? '#3fd0c9' : '#4a5150'; g.stroke();
+    g.fillStyle = st ? '#06140f' : aktiv ? '#3fd0c9' : '#e8e4dc';
+    if (st) { g.font = '800 54px system-ui, sans-serif'; g.fillText('START', 256, k.y + k.h / 2 + 2); }
+    else { const s = STUFEN.find(s => s[0] === k.id);
+      g.font = '700 40px system-ui, sans-serif'; g.fillText(s[1], 256, k.y + 38);
+      g.font = '400 26px system-ui, sans-serif'; g.fillText(s[2], 256, k.y + 74); }
+  }
+  ptex.needsUpdate = true;
+}
+const strahl = new THREE.Raycaster();
+function panelZiel() {
+  strahl.setFromCamera(new THREE.Vector2(0, 0), camera); strahl.far = 3;
+  const h = strahl.intersectObject(panel)[0]; if (!h) return null;
+  const px = h.uv.x * 512, py = (1 - h.uv.y) * 768;
+  return KNOEPFE.find(k => px > k.x && px < k.x + k.w && py > k.y && py < k.y + k.h)?.id ?? null;
+}
+// Töne (WebAudio)
+let ac = null;
+function ton(art, dauer = 1) {
+  try {
+    ac = ac || new AudioContext(); if (ac.state === 'suspended') ac.resume();
+    const t = ac.currentTime, g = ac.createGain(); g.connect(ac.destination);
+    const osz = (f, typ = 'sine') => { const o = ac.createOscillator(); o.type = typ; o.frequency.value = f; o.connect(g); o.start(t); return o; };
+    if (art === 'klick') { const o = osz(1800, 'square'); g.gain.setValueAtTime(0.04, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05); o.stop(t + 0.06); }
+    if (art === 'gong') { for (const [f, v] of [[880, 0.18], [1320, 0.08]]) { const gg = ac.createGain(); gg.connect(ac.destination); const o = ac.createOscillator(); o.frequency.value = f; o.connect(gg); gg.gain.setValueAtTime(v, t); gg.gain.exponentialRampToValueAtTime(0.0001, t + 1.6); o.start(t); o.stop(t + 1.7); } }
+    if (art === 'brumm') { const a = osz(55, 'sawtooth'), b = osz(110); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05, t + 0.5); g.gain.setValueAtTime(0.05, t + dauer - 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dauer); a.stop(t + dauer); b.stop(t + dauer); }
+    if (art === 'tuer') { const n = ac.createBufferSource(), buf = ac.createBuffer(1, ac.sampleRate * 1.4, ac.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.5; n.buffer = buf; const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 400;
+      n.connect(f); f.connect(g); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4); n.start(t); }
+  } catch (e) {}
+}
+const warte = ms => new Promise(r => setTimeout(r, ms));
+const weich = k => k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+async function lauf(dauer, f) { const t0 = performance.now(); for (;;) { const k = Math.min(1, (performance.now() - t0) / dauer / 1000); f(k); if (k >= 1) return; await new Promise(r => requestAnimationFrame(r)); } }
+function inAufzug() {   // in die Kabine, Türen zu
+  aufzug = 'wahl'; for (const t of tueren) t.g.position.x = t.x0;
+  pos.set((kb.min[0] + kb.max[0]) / 2, 0, (WAND_I + kb.max[2]) / 2); yaw = 0; pitch = 0;
+  setzeModus('rund'); panelZeichnen(); status.textContent = 'Im Aufzug: Bedienfeld anvisieren und klicken.';
+}
+async function aufzugStart() {
+  aufzug = 'fahrt'; const st0 = stock = 3 + Math.floor(Math.random() * 4); panelZeichnen(); ton('brumm', 4.6);
+  status.textContent = 'Fahrt …';
+  await lauf(4.2, k => {
+    const s = Math.max(0, Math.ceil((1 - k) * st0)); if (s !== stock) { stock = s; panelZeichnen(); }
+    const t = performance.now() / 1000;
+    ruck = 0.05 * (k < 0.12 ? Math.sin(k * 110) * (0.12 - k) / 0.12 : 0)                    // Anfahren: kräftiger Ruck
+         + 0.06 * (k > 0.82 ? Math.sin((k - 0.82) * 80) * (1 - k) / 0.18 : 0)               // Bremsen
+         + 0.004 * Math.sin(t * 37) + 0.003 * Math.sin(t * 23.3) + 0.0025 * (Math.random() - 0.5)   // Vibration
+         + (Math.random() < 0.012 ? 0.012 : 0);                                              // einzelne Stöße (Schienenstoß)
+    seite = 0.004 * Math.sin(t * 7.1) + 0.003 * Math.sin(t * 13.7);
+    kabFlacker = 0.75 + 0.25 * Math.sin(performance.now() * 0.03) * Math.sin(performance.now() * 0.007);
+  });
+  ruck = 0; seite = 0; kabFlacker = 1; stock = 0; panelZeichnen();
+  ton('gong'); await warte(700); ton('tuer');
+  await lauf(1.6, k => { const e = weich(k); for (const t of tueren) t.g.position.x = t.x0 + t.s * e * (LB + 0.02); });
+  aufzug = 'offen'; panelZeichnen(); status.textContent = 'Stufe „' + STUFEN.find(s => s[0] === stufe)[1] + '“ – finde den Ausgang.';
+}
+let kabFlacker = 1;
+function panelKlick() {
+  const z = panelZiel(); if (!z || aufzug !== 'wahl') return;
+  ton('klick'); if (z === 'start') aufzugStart(); else { stufe = z; panelZeichnen(); }
+}
+
+document.getElementById('bRund').onclick = () => setzeModus('rund');
+document.getElementById('bAufzug').onclick = () => inAufzug();
+inAufzug();
+document.getElementById('bUeber').onclick = () => setzeModus('ueber');
+document.getElementById('bDecke').onclick = e => {
+  deckeAus = !deckeAus; e.target.className = deckeAus ? '' : 'aus';
+  schnittSetzen();
+};
+document.getElementById('vZwischen').onclick = () => zeige('zwischen');
+document.getElementById('vSauber').onclick = () => zeige('sauber');
+const bL = document.getElementById('bLampe');
+function lampeUm() { lampe.intensity = lampe.intensity ? 0 : 2.2; bL.className = lampe.intensity ? '' : 'aus'; }
+bL.onclick = lampeUm; addEventListener('keydown', e => { if (e.code === 'KeyL') lampeUm(); });
+document.getElementById('hell').oninput = e => { renderer.toneMappingExposure = +e.target.value; };
+
+const uhr = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(uhr.getDelta(), 0.05); flackern(dt);
+  if (modus === 'rund') {
+    const v = 2.6 * dt * (tasten.ShiftLeft ? 1.8 : 1);
+    const vor = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), re = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const d = new THREE.Vector3();
+    if (tasten.KeyW || tasten.ArrowUp) d.add(vor); if (tasten.KeyS || tasten.ArrowDown) d.sub(vor);
+    if (tasten.KeyD || tasten.ArrowRight) d.add(re); if (tasten.KeyA || tasten.ArrowLeft) d.sub(re);
+    if (d.lengthSq()) {
+      d.normalize().multiplyScalar(v);
+      for (const s of [d, new THREE.Vector3(d.x, 0, 0), new THREE.Vector3(0, 0, d.z)]) {   // gleiten an Wänden
+        const n = pos.clone().add(s); if (erlaubt(n)) { pos.copy(n); break; }
+      }
+    }
+    pos.y = boden(pos.x); camera.position.set(pos.x + seite, pos.y + AUG + ruck, pos.z);
+    camera.rotation.set(pitch + ruck * 0.15, yaw, seite * 0.6, 'YXZ');
+  } else {
+    camera.position.set(mitte.x + odist * Math.cos(opitch) * Math.sin(oyaw), mitte.y + odist * Math.sin(opitch),
+                        mitte.z + odist * Math.cos(opitch) * Math.cos(oyaw));
+    camera.lookAt(mitte);
+  }
+  if (aufzug === 'wahl' && modus === 'rund') { const z = panelZiel(); if (z !== hover) { hover = z; panelZeichnen(); } }
+  renderer.render(scene, camera);
+});
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+window.__vorschau = { camera, inAufzug, aufzugStart, get aufzug() { return aufzug; }, setzeModus, pos, zeige, get teile() { return teile; }, set blick(v) { yaw = v[0]; pitch = v[1]; } };
+</script>
+</body>
+</html>
