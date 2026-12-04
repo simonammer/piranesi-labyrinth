@@ -111,20 +111,31 @@ function cast(o, d, far, targets = worldMeshes) {
 let msgTimer;
 function say(text, ms = 3200) {
   $('msg').textContent = text; $('msg').classList.add('on');
+  // VR-Tafel: Text auf bis zu 4 Zeilen umbrechen
   const c = tcv.getContext('2d'); c.clearRect(0, 0, 1024, 256);
-  c.fillStyle = 'rgba(16,19,19,.85)'; c.fillRect(0, 40, 1024, 176);
-  c.fillStyle = '#ebe7dd'; c.font = '600 46px Archivo, sans-serif'; c.textAlign = 'center';
-  c.fillText(text.length > 44 ? text.slice(0, 43) + '…' : text, 512, 145); ttex.needsUpdate = true;
+  c.font = '600 40px Archivo, sans-serif'; c.textAlign = 'center';
+  const zeilen = [];
+  for (const w of text.split(' ')) {
+    const z = zeilen.length ? zeilen[zeilen.length - 1] + ' ' + w : w;
+    if (zeilen.length && c.measureText(z).width <= 960) zeilen[zeilen.length - 1] = z; else zeilen.push(w);
+  }
+  const n = Math.min(4, zeilen.length), h0 = 128 - (n - 1) * 25;
+  c.fillStyle = 'rgba(16,19,19,.85)'; c.fillRect(0, h0 - 46, 1024, n * 50 + 40);
+  c.fillStyle = '#ebe7dd'; zeilen.slice(0, 4).forEach((z, i) => c.fillText(z, 512, h0 + 14 + i * 50)); ttex.needsUpdate = true;
   tpanel.visible = renderer.xr.isPresenting;
   clearTimeout(msgTimer); msgTimer = setTimeout(() => { $('msg').classList.remove('on'); tpanel.visible = false; }, ms);
 }
-function fadeTo(target, dur) {
-  return new Promise(res => {
-    const s = fadeMat.opacity, st = performance.now();
-    const step = () => { const k = Math.min(1, (performance.now() - st) / (dur * 1000)); fadeMat.opacity = s + (target - s) * k; k < 1 ? requestAnimationFrame(step) : res(); };
-    step();
-  });
+// Animationen laufen in der Spielschleife (renderer.setAnimationLoop), weil requestAnimationFrame
+// des Fensters in einer VR-Sitzung nicht zuverlässig aufgerufen wird.
+const anims = [];
+function animate(dur, f) { return new Promise(res => anims.push({ t0: performance.now(), dur: dur * 1000, f, res })); }
+function runAnims() {
+  for (let i = anims.length - 1; i >= 0; i--) {
+    const a = anims[i], k = Math.min(1, (performance.now() - a.t0) / a.dur); a.f(k);
+    if (k >= 1) { anims.splice(i, 1); a.res(); }
+  }
 }
+function fadeTo(target, dur) { const s = fadeMat.opacity; return animate(dur, k => { fadeMat.opacity = s + (target - s) * k; }); }
 
 // ---------- Laden ----------
 async function loadModel(url) {   // mit Fortschrittsanzeige
@@ -196,7 +207,7 @@ function placeIn(c, p) {
   const b = c.box3[0], s = b.getSize(new THREE.Vector3()), ax = new THREE.Vector3();
   ax.setComponent(s.x >= s.y && s.x >= s.z ? 0 : s.y >= s.z ? 1 : 2, Math.random() < 0.5 ? 1 : -1);
   const loc = ax.applyQuaternion(dolly.quaternion.clone().invert());
-  yawObj.rotation.set(0, Math.atan2(-loc.x, -loc.z), 0);
+  yawObj.rotation.set(0, Math.atan2(-loc.x, -loc.z), 0); yawObj.position.set(0, 0, 0); neuZentrieren = true;
   lastSafe = { c, p: p.clone() };
 }
 function newGame() {
@@ -208,7 +219,11 @@ function newGame() {
 }
 $('play').onclick = () => { if (!level) return; newGame(); renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); };
 try { const vb = VRButton.createButton(renderer); $('vrslot').append(vb); } catch (e) {}
-renderer.xr.addEventListener('sessionstart', () => { if (level && !playing) newGame(); camera.position.set(0, 0, 0); });
+renderer.xr.addEventListener('sessionstart', () => {
+  camera.position.set(0, 0, 0); neuZentrieren = true;
+  if (level && !playing) newGame();
+  setTimeout(() => say('Linker Stick: gehen. Rechter Stick: drehen. Trigger auf türkisen Rahmen: hindurch. B: Hinweis', 7000), 4500);
+});
 renderer.xr.addEventListener('sessionend', () => { camera.position.set(0, 1.65, 0); camera.rotation.set(0, 0, 0); });
 
 // ---------- Eingabe Laptop ----------
@@ -238,21 +253,31 @@ const ctrls = [0, 1].map(i => {
   return c;
 });
 let aimFrom = null, snapReady = true, btnPrev = {};
+// Controller in jedem Bild direkt aus der VR-Sitzung lesen (robuster als die 'connected'-Ereignisse)
+const totzone = v => (Math.abs(v) < 0.15 ? 0 : v);
 function readPads() {
   let mx = 0, mz = 0;
-  for (const c of ctrls) {
-    const gp = c.userData.src?.gamepad; if (!gp) continue;
+  const ses = renderer.xr.getSession(); if (!ses) return [0, 0];
+  for (const src of ses.inputSources) {
+    const gp = src.gamepad; if (!gp) continue;
     const ax = gp.axes.length >= 4 ? [gp.axes[2], gp.axes[3]] : [gp.axes[0], gp.axes[1]];
-    if (c.userData.hand === 'left') { mx = ax[0]; mz = ax[1]; aimFrom = aimFrom || c; }
-    if (c.userData.hand === 'right') {
-      aimFrom = c;
-      if (Math.abs(ax[0]) > 0.7 && snapReady) { yawObj.rotation.y -= Math.sign(ax[0]) * Math.PI / 6; snapReady = false; }
+    if (src.handedness === 'left') { mx = totzone(ax[0]); mz = totzone(ax[1]); }
+    if (src.handedness === 'right') {
+      if (Math.abs(ax[0]) > 0.7 && snapReady) { drehen(-Math.sign(ax[0]) * Math.PI / 6); snapReady = false; }
       if (Math.abs(ax[0]) < 0.3) snapReady = true;
       const a = gp.buttons[4]?.pressed, b = gp.buttons[5]?.pressed;
       if (a && !btnPrev.a) jump(); if (b && !btnPrev.b) hint(); btnPrev = { a, b };
     }
   }
+  // Zielstrahl: rechter Controller, sonst linker
+  aimFrom = ctrls.find(c => c.userData.hand === 'right') || ctrls.find(c => c.userData.hand === 'left') || aimFrom;
   return [mx, mz];
+}
+// Drehschritt um den Kopf (nicht um die Mitte des Spielbereichs)
+function drehen(w) {
+  const kopf = kopfVersatz(); yawObj.rotation.y += w;
+  yawObj.position.copy(kopf.sub(new THREE.Vector3(camera.position.x, 0, camera.position.z).applyQuaternion(yawObj.quaternion)));
+  yawObj.position.y = 0;
 }
 
 // ---------- Öffnungen ----------
@@ -286,7 +311,7 @@ function useOpening() {
   if (!hovered || busy || !playing) return;
   const op = hovered, target = corridors.get(op.a === current.id ? op.b : op.a);
   const dir = op.nV.clone().multiplyScalar(target.id === op.b ? 1 : -1);
-  transition(target, op.centerV.clone().addScaledVector(dir, 1.1), op.nV);
+  transition(target, op.centerV.clone().addScaledVector(dir, 1.1), op.nV, op.centerV);
 }
 function hint() {
   if (!playing || !current) return;
@@ -299,22 +324,34 @@ function hint() {
 }
 
 // ---------- Schwerkraft-Wechsel ----------
-async function transition(target, point, axis) {
+// Sprung in den neuen Flur: auf einem Bogen durch die Öffnung (via), dabei dreht sich "oben" weich mit.
+const weich = k => k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+async function transition(target, point, axis, via) {
   if (busy) return; busy = true;
-  await fadeTo(1, 0.16);
   const u0 = up(), u1 = target.upV;
   const q = new THREE.Quaternion();
   if (u0.dot(u1) < -0.99) q.setFromAxisAngle(axis ? axis.clone().normalize() : new THREE.Vector3(1, 0, 0).applyQuaternion(dolly.quaternion), Math.PI);
   else q.setFromUnitVectors(u0, u1);
-  dolly.quaternion.premultiply(q);
-  const start = point || dolly.position.clone().addScaledVector(u0, 0.9);
+  const q0 = dolly.quaternion.clone(), q1 = q0.clone().premultiply(q);
+  const p0 = dolly.position.clone();
+  const start = point || p0.clone().addScaledVector(u0, 0.9);
   const h = cast(start, u1.clone().negate(), 3.6);
-  let p = h ? h.point.clone() : null;
-  if (!p) p = target.anchorsV.reduce((b, a) => (!b || a.distanceTo(start) < b.distanceTo(start) ? a : b), null)?.clone();
-  if (p) dolly.position.copy(p);
+  let p1 = h ? h.point.clone() : null;
+  if (!p1) p1 = target.anchorsV.reduce((b, a) => (!b || a.distanceTo(start) < b.distanceTo(start) ? a : b), null)?.clone() || p0.clone();
+  // Scheitelpunkt: Füße gehen knapp unter der Öffnungsmitte hindurch (bzw. kleiner Hüpfer beim Hineinlaufen)
+  const mitteOben = u0.clone().add(u1);
+  const scheitel = via ? via.clone().addScaledVector(mitteOben, -0.4)
+                       : p0.clone().lerp(p1, 0.5).addScaledVector(mitteOben, 0.3);
+  const c = scheitel.multiplyScalar(2).addScaledVector(p0.clone().add(p1), -0.5);   // Bezier-Kontrollpunkt
+  const dauer = Math.min(1.4, 0.5 + p0.distanceTo(p1) * 0.05);   // weite Sprünge etwas langsamer
   current = target; vf = 0; fallen = 0;
   if (target.id !== lastSafe?.c.id) say(`Flur ${target.id}: die Schwerkraft hat sich gedreht.`, 1800);
-  await fadeTo(0, 0.28); busy = false;
+  await animate(dauer, k => {
+    const e = weich(k), a = (1 - e) ** 2, b = 2 * e * (1 - e), d = e * e;
+    dolly.position.set(a * p0.x + b * c.x + d * p1.x, a * p0.y + b * c.y + d * p1.y, a * p0.z + b * c.z + d * p1.z);
+    dolly.quaternion.slerpQuaternions(q0, q1, e);
+  });
+  busy = false;
 }
 async function respawn(text) {
   busy = true; await fadeTo(1, 0.2);
@@ -330,9 +367,12 @@ function zoneAt(p) {
 }
 
 // ---------- Spielschleife ----------
-const clock = new THREE.Clock();
+const clock = new THREE.Clock(); let haengt = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
+  runAnims();
+  // Sicherung: hängt ein Übergang ohne laufende Animation, Spiel nach 2 s wieder freigeben
+  if (busy && !anims.length) { haengt += dt; if (haengt > 2) { busy = false; haengt = 0; } } else haengt = 0;
   if (playing && current && !busy) step(dt);
   if (exitObj) exitObj.children[0].rotation.z += dt * 0.6;
   if (playing) { const s = Math.floor((performance.now() - t0) / 1000); $('t').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
@@ -341,20 +381,8 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
 });
 
-function step(dt) {
-  const U = up();
-  // Laufrichtung aus Blickrichtung, projiziert auf den "Boden" des aktuellen Flurs
-  const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
-  fwd.addScaledVector(U, -fwd.dot(U)); if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1).applyQuaternion(yawObj.getWorldQuaternion(new THREE.Quaternion())), fwd.addScaledVector(U, -fwd.dot(U));
-  fwd.normalize(); const right = fwd.clone().cross(U).normalize();
-  let [mx, mz] = renderer.xr.isPresenting ? readPads() : [0, 0];
-  if (keys.KeyW || keys.ArrowUp) mz -= 1; if (keys.KeyS || keys.ArrowDown) mz += 1;
-  if (keys.KeyA || keys.ArrowLeft) mx -= 1; if (keys.KeyD || keys.ArrowRight) mx += 1;
-  const mv = fwd.clone().multiplyScalar(-mz).addScaledVector(right, mx);
-  if (mv.lengthSq() > 1) mv.normalize();
-  const speed = keys.ShiftLeft ? 3.6 : 2.2;
-  let d = mv.multiplyScalar(speed * dt);
-  // Wände: auf Knie- und Brusthöhe prüfen, an Wänden entlanggleiten
+// Bewegung d an Wänden entlanggleiten lassen (Strahlen auf Knie- und Brusthöhe)
+function gleiten(d, U) {
   for (let pass = 0; pass < 2 && d.lengthSq() > 1e-8; pass++) {
     const dir = d.clone().normalize();
     for (const hgt of [0.45, 1.25]) {
@@ -368,7 +396,38 @@ function step(dt) {
       }
     }
   }
-  dolly.position.add(d);
+  return d;
+}
+// Waagrechte Lage des Kopfes relativ zu den Füßen der Spielfigur (dolly-Raum); camera.position ist in VR die
+// Kopfposition im Spielbereich, im yawObj-Raum
+function kopfVersatz() {
+  const k = new THREE.Vector3(camera.position.x, 0, camera.position.z).applyQuaternion(yawObj.quaternion).add(yawObj.position);
+  k.y = 0; return k;
+}
+let neuZentrieren = true;   // nächster VR-Frame: Kopf über die Spielfigur setzen, ohne zu laufen
+
+function step(dt) {
+  const U = up();
+  // Laufrichtung aus Blickrichtung, projiziert auf den "Boden" des aktuellen Flurs
+  const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
+  fwd.addScaledVector(U, -fwd.dot(U)); if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1).applyQuaternion(yawObj.getWorldQuaternion(new THREE.Quaternion())), fwd.addScaledVector(U, -fwd.dot(U));
+  fwd.normalize(); const right = fwd.clone().cross(U).normalize();
+  let [mx, mz] = renderer.xr.isPresenting ? readPads() : [0, 0];
+  if (keys.KeyW || keys.ArrowUp) mz -= 1; if (keys.KeyS || keys.ArrowDown) mz += 1;
+  if (keys.KeyA || keys.ArrowLeft) mx -= 1; if (keys.KeyD || keys.ArrowRight) mx += 1;
+  const mv = fwd.clone().multiplyScalar(-mz).addScaledVector(right, mx);
+  if (mv.lengthSq() > 1) mv.normalize();
+  const speed = keys.ShiftLeft ? 3.6 : 2.2;
+  // Körperliches Gehen in VR: Kopf-Versatz im Spielbereich wird zur Bewegung der Spielfigur (mit Wänden)
+  if (renderer.xr.isPresenting) {
+    const kopf = kopfVersatz();
+    if (neuZentrieren) { yawObj.position.sub(kopf); neuZentrieren = false; }
+    else if (kopf.lengthSq() > 1e-6) {
+      dolly.position.add(gleiten(kopf.clone().applyQuaternion(dolly.quaternion), U));
+      yawObj.position.sub(kopf);   // Kopf wieder über die Füße der Spielfigur
+    }
+  }
+  dolly.position.add(gleiten(mv.multiplyScalar(speed * dt), U));
   // Boden / Fallen
   const o = dolly.position.clone().addScaledVector(U, 0.5);
   const g = vf >= 0 ? cast(o, U.clone().negate(), 0.5 + 0.3 + vf * dt) : null;
@@ -398,7 +457,7 @@ function win() {
   if (renderer.xr.isPresenting) setTimeout(() => { if (!playing) newGame(); }, 6500);
 }
 // Test-Zugang
-window.__game = { get current() { return current; }, dolly, corridors, openings, transition, newGame, get level() { return level; }, get busy() { return busy; }, keys, get playing() { return playing; } };
+window.__game = { get current() { return current; }, dolly, corridors, openings, transition, newGame, get level() { return level; }, get busy() { return busy; }, keys, get playing() { return playing; }, renderer, camera, yawObj };
 }
 </script>
 </body>
